@@ -206,6 +206,17 @@ function unpackSettings(raw: {
     templates = raw.whatsapp_templates as CustomWhatsAppTemplate[];
   }
 
+  // Upgrade legacy default 2-template list automatically so the 4 new ready templates appear immediately
+  if (
+    templates.length === 2 &&
+    templates.some((t) => t.id === 'long_absence') &&
+    templates.some((t) => t.id === 'two_weeks')
+  ) {
+    const existingIds = new Set(templates.map((t) => t.id));
+    const additions = DEFAULT_WHATSAPP_TEMPLATES.filter((t) => !existingIds.has(t.id));
+    templates = [...templates, ...additions];
+  }
+
   return {
     admin_pin: adminPin,
     servant_pins: cleanPins,

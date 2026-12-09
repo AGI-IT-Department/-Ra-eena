@@ -85,6 +85,46 @@ export const DEFAULT_WHATSAPP_TEMPLATES: CustomWhatsAppTemplate[] = [
       'طمنّا عليك يا رب تكون في أحسن حال، ومستنيينك تنوّرنا اللقاء الجاي بإذن ربنا 🙏',
     ].join('\n'),
   },
+  {
+    id: 'meeting_invite',
+    title: 'دعوة للاجتماع',
+    subtitle: 'تذكير ودعوة دافئة لحضور اجتماع الشباب القادم',
+    body: [
+      'سلام ونعمة يا {الاسم} 🤍',
+      'بنفكّرك باجتماع الشباب القادم، وحشنا وجودك معانا جدًا!',
+      'وجودك بيفرق وبيفرحنا، مستنيينك تنوّرنا ونقضي وقت روحي جميل مع بعض 🙏',
+    ].join('\n'),
+  },
+  {
+    id: 'feast_greeting',
+    title: 'تهنئة عيد / مناسبة',
+    subtitle: 'معايدة محبة في الأعياد والمناسبات الكنسية',
+    body: [
+      'كل سنة وأنت طيب وبألف خير يا {الاسم} 🤍✨',
+      'بنصليلك دايمًا بفرح وبركة وسلام في حياتك، ويا رب تكون أيامك كلها سعادة ونعمة.',
+      'مفتقدينك ونفسنا نشوفك وتفرحنا بوجودك قريب 🙏',
+    ].join('\n'),
+  },
+  {
+    id: 'trip_invite',
+    title: 'دعوة لرحلة / يوم روحي',
+    subtitle: 'دعوة للمشاركة في رحلة أو يوم روحي للشباب',
+    body: [
+      'سلام ونعمة يا {الاسم} 🤍',
+      'جهّزنا رحلة / يوم روحي جميل جدًا للشباب، وحابّين جدًا تكون معانا فيه!',
+      'لو تحب تشاركنا أو تعرف التفاصيل والمواعيد، ابعتلي هنا وهنسّق معاك على طول ✨',
+    ].join('\n'),
+  },
+  {
+    id: 'liturgy_invite',
+    title: 'دعوة للقداس الإلهي',
+    subtitle: 'تشجيع ودعوة لحضور القداس والتناول معًا',
+    body: [
+      'سلام ونعمة يا {الاسم} 🤍',
+      'حبّينا نفكّرك بالقداس الإلهي ونتقابل سوا في الكنيسة ونصلي مع بعض 🙏',
+      'وجودك بيفرحنا جدًا، لو محتاج أي مساعدة في المواعيد أو المواصلات قولّي فورًا.',
+    ].join('\n'),
+  },
 ];
 
 export function renderWhatsAppTemplate(template: CustomWhatsAppTemplate, record: YouthRecord): string {
@@ -228,43 +268,6 @@ export function buildWeeklySummaryWhatsAppMessage(records: YouthRecord[]): strin
   return lines.join('\n');
 }
 
-export function isAndroidDevice(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  return /android/i.test(navigator.userAgent);
-}
-
-/**
- * Builds an Android Chrome Intent URL that opens the native "Create New Contact"
- * screen pre-filled with the youth's name, phone, organization, and notes
- * (no .vcf download required on Android).
- */
-export function buildAndroidAddContactIntentUrl(record: YouthRecord): string {
-  const formattedName = `${record.youth_name} - راعِينا`;
-  const phone = normalizeUAEPhone(record.phone);
-  const noteParts = [
-    `كود الشاب: ${record.youth_code}`,
-    record.servant_name ? `الخادم: ${record.servant_name}` : '',
-    record.emirate_area ? `المنطقة: ${record.emirate_area}` : '',
-    record.notes ? `ملاحظات: ${record.notes}` : '',
-  ].filter(Boolean);
-
-  const intentParts: string[] = [
-    'action=android.intent.action.INSERT',
-    'type=vnd.android.cursor.dir/contact',
-    `S.name=${encodeURIComponent(formattedName)}`,
-  ];
-
-  if (phone) {
-    intentParts.push(`S.phone=${encodeURIComponent(phone)}`);
-  }
-  intentParts.push(`S.company=${encodeURIComponent('راعِينا - خدمة افتقاد الشباب')}`);
-  if (noteParts.length > 0) {
-    intentParts.push(`S.notes=${encodeURIComponent(noteParts.join(' | '))}`);
-  }
-
-  return `intent:#Intent;${intentParts.join(';')};end`;
-}
-
 function escapeVCardValue(val: string): string {
   return val
     .replace(/\\/g, '\\\\')
@@ -287,12 +290,13 @@ export function downloadYouthVCard(record: YouthRecord): void {
   const safeOrg = escapeVCardValue('راعِينا - خدمة افتقاد الشباب');
   const safeNotes = escapeVCardValue(noteParts.join(' | '));
 
-  // Strict RFC 2426 vCard 3.0 (UTF-8 WITHOUT BOM, no vCard 2.1 CHARSET params)
-  // so Android Contacts, iOS Contacts, macOS, and Windows all import it cleanly.
+  // Strict RFC 2426 vCard 3.0 encoded as pure UTF-8 bytes WITHOUT BOM
+  // and without legacy vCard 2.1 CHARSET parameters, so Android Contacts,
+  // iOS Safari Contacts, macOS, and Windows all import it cleanly.
   const vcardLines = [
     'BEGIN:VCARD',
     'VERSION:3.0',
-    `N:${safeName};;;;`,
+    `N:;${safeName};;;`,
     `FN:${safeName}`,
     phone ? `TEL;TYPE=CELL:${phone}` : '',
     `ORG:${safeOrg}`,
@@ -301,8 +305,9 @@ export function downloadYouthVCard(record: YouthRecord): void {
   ].filter(Boolean);
 
   const vcardContent = `${vcardLines.join('\r\n')}\r\n`;
-  const blob = new Blob([vcardContent], {
-    type: 'text/vcard;charset=utf-8',
+  const utf8Bytes = new TextEncoder().encode(vcardContent);
+  const blob = new Blob([utf8Bytes], {
+    type: 'text/vcard',
   });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -312,7 +317,7 @@ export function downloadYouthVCard(record: YouthRecord): void {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 export function getTodayIsoDate(): string {

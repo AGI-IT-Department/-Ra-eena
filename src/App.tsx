@@ -895,7 +895,9 @@ export default function App() {
                         setEditingTab('timeline');
                         setEditingRecord(rec);
                       }}
-                      onContactSaved={(name) => showToast(`تم فتح جهات الاتصال لحفظ رقم ${name}.`)}
+                      onContactSaved={(name) =>
+                        showToast(`تم تنزيل جهة اتصال ${name} — اضغط «فتح» لحفظها في جهات الاتصال.`)
+                      }
                     />
                   ))}
                 </div>
@@ -944,7 +946,6 @@ export default function App() {
               settings={settings}
               isOnlineDatabase={isOnlineDb}
               onUpdateAdminPin={handleUpdateAdminPin}
-              onUpdateTemplates={handleUpdateTemplates}
               onOpenSqlModal={() => setSqlModalOpen(true)}
               onResetSampleData={handleResetSampleData}
             />
@@ -986,6 +987,7 @@ export default function App() {
         templates={settings.whatsapp_templates}
         onClose={() => setWhatsappRecord(null)}
         onLogWhatsAppSent={handleLogWhatsAppSent}
+        onSaveTemplates={handleUpdateTemplates}
       />
 
       <QuickUpdateModal

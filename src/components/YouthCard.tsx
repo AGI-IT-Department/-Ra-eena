@@ -13,11 +13,9 @@ import {
 } from 'lucide-react';
 import type { YouthRecord } from '../types/visitation';
 import {
-  buildAndroidAddContactIntentUrl,
   downloadYouthVCard,
   formatArabicDateTime,
   formatPhoneDisplay,
-  isAndroidDevice,
   isFollowUpDue,
   isMissingInfo,
   normalizeUAEPhone,
@@ -53,9 +51,6 @@ export const YouthCard: React.FC<YouthCardProps> = ({
       : record.consecutive_absent >= 2
       ? 'text-amber-700'
       : 'text-emerald-700';
-
-  const isAndroid = isAndroidDevice();
-  const androidContactHref = isAndroid ? buildAndroidAddContactIntentUrl(record) : undefined;
 
   const handleSaveVCard = () => {
     downloadYouthVCard(record);
@@ -261,27 +256,15 @@ export const YouthCard: React.FC<YouthCardProps> = ({
           </span>
         )}
 
-        {androidContactHref ? (
-          <a
-            href={androidContactHref}
-            onClick={() => onContactSaved(record.youth_name)}
-            className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors"
-            title="فتح شاشة حفظ جهة الاتصال مباشرة على أندرويد"
-          >
-            <ContactRound className="w-4 h-4 shrink-0" />
-            <span className="whitespace-nowrap">حفظ رقم</span>
-          </a>
-        ) : (
-          <button
-            type="button"
-            onClick={handleSaveVCard}
-            className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors cursor-pointer"
-            title="حفظ في جهات اتصال الهاتف"
-          >
-            <ContactRound className="w-4 h-4 shrink-0" />
-            <span className="whitespace-nowrap">حفظ رقم</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={handleSaveVCard}
+          className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors cursor-pointer"
+          title="حفظ في جهات اتصال الهاتف"
+        >
+          <ContactRound className="w-4 h-4 shrink-0" />
+          <span className="whitespace-nowrap">حفظ رقم</span>
+        </button>
 
         <button
           type="button"

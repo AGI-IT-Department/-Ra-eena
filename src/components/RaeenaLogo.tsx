@@ -22,7 +22,7 @@ export const RaeenaLogo: React.FC<RaeenaLogoProps> = ({ size = 44, className = '
 
   return (
     <img
-      src="/pwa-192x192.png"
+      src="/pwa-192x192.png?v=3"
       alt="شعار راعِينا | Ra'eena"
       width={size}
       height={size}
