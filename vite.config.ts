@@ -4,11 +4,32 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+function resolvePublicBaseUrl(): string {
+  const explicit = process.env.VITE_SITE_URL?.trim().replace(/\/+$/, '');
+  if (explicit) return explicit;
+  const vercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  if (vercelProd) return `https://${vercelProd.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`;
+  const vercelPreview = process.env.VERCEL_URL?.trim();
+  if (vercelPreview) return `https://${vercelPreview.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`;
+  const appUrl = process.env.APP_URL?.trim().replace(/\/+$/, '');
+  if (appUrl && appUrl.startsWith('http')) return appUrl;
+  return '';
+}
+
 export default defineConfig(() => {
+  const publicBaseUrl = resolvePublicBaseUrl();
+
   return {
     plugins: [
       react(),
       tailwindcss(),
+      // Resolves absolute og:image and og:url at build time on Vercel so WhatsApp/social crawlers display the app icon reliably.
+      {
+        name: 'inject-og-base-url',
+        transformIndexHtml(html: string): string {
+          return html.replace(/__OG_BASE__/g, publicBaseUrl);
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

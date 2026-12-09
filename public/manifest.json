@@ -10,7 +10,7 @@
   "dir": "rtl",
   "lang": "ar",
   "theme_color": "#1E3A8A",
-  "background_color": "#F8FAFC",
+  "background_color": "#09183E",
   "categories": ["productivity", "lifestyle"],
   "icons": [
     {
@@ -30,12 +30,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
-    },
-    {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
     }
   ]
 }

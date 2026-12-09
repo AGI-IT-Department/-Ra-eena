@@ -1,9 +1,10 @@
-const CACHE_NAME = 'raeena-pwa-v1';
+const CACHE_NAME = 'raeena-pwa-v2';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/icon.svg',
+  '/favicon.png',
+  '/og-image.jpg',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/apple-touch-icon.png',
@@ -31,12 +32,10 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Never intercept Supabase live API calls; let network handle them directly
   if (url.hostname.includes('supabase.co')) {
     return;
   }
 
-  // Cache-first for Google Fonts
   if (url.hostname.includes('fonts.googleapis.com') || url.hostname.includes('fonts.gstatic.com')) {
     event.respondWith(
       caches.match(request).then((cached) => {
@@ -53,7 +52,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first with cache fallback for same-origin pages and assets
   if (url.origin === self.location.origin) {
     event.respondWith(
       fetch(request)

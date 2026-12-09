@@ -202,11 +202,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   />
                   <KeyRound className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
                 </div>
-                <p className="text-xs text-slate-500 mt-2">
-                  {activeTab === 'servant'
-                    ? 'الرقم الافتراضي للخدام: 0000 (يمكن تخصيصه لكل خادم من لوحة الإدارة).'
-                    : 'الرقم الافتراضي لأمين الخدمة: 1234 (قابل للتغيير من الإعدادات).'}
-                </p>
               </div>
 
               {error && (

@@ -6,9 +6,11 @@ import {
   ClipboardList,
   Download,
   FileSpreadsheet,
+  KeyRound,
   LogOut,
   Search,
   Settings,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -36,6 +38,8 @@ import { ImportExportTab } from './components/ImportExportTab';
 import { AnalyticsTab } from './components/AnalyticsTab';
 import { SettingsTab } from './components/SettingsTab';
 import { SupabaseSqlModal } from './components/SupabaseSqlModal';
+import { ServantPinModal } from './components/ServantPinModal';
+import { AddYouthModal } from './components/AddYouthModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
@@ -89,6 +93,9 @@ export default function App() {
   const [editingRecord, setEditingRecord] = useState<YouthRecord | null>(null);
   const [savingRecord, setSavingRecord] = useState(false);
   const [sqlModalOpen, setSqlModalOpen] = useState(false);
+  const [servantPinModalOpen, setServantPinModalOpen] = useState(false);
+  const [addYouthModalOpen, setAddYouthModalOpen] = useState(false);
+  const [addYouthDefaultServant, setAddYouthDefaultServant] = useState<string | undefined>(undefined);
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -128,11 +135,19 @@ export default function App() {
 
   const distinctServants = useMemo(() => {
     const set = new Set<string>();
+    Object.keys(settings.servant_pins || {}).forEach((name) => {
+      const clean = name.trim();
+      if (clean) set.add(clean);
+    });
     records.forEach((r) => {
       const name = r.servant_name?.trim();
       if (name) set.add(name);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'ar'));
+  }, [records, settings.servant_pins]);
+
+  const existingYouthCodes = useMemo(() => {
+    return new Set(records.map((r) => r.youth_code));
   }, [records]);
 
   const handleLogin = (newSession: AuthSession) => {
@@ -258,6 +273,54 @@ export default function App() {
     showToast(`تم تحديث الرقم السري للخادم ${servantName}.`);
   };
 
+  const handleAddServant = async (servantName: string, pin: string) => {
+    const cleanName = servantName.trim();
+    const nextSettings: AppSettings = {
+      ...settings,
+      servant_pins: { ...settings.servant_pins, [cleanName]: pin || '0000' },
+    };
+    const saved = await dataService.saveSettings(nextSettings);
+    setSettings(saved);
+    showToast(`تمت إضافة الخادم ${cleanName} بنجاح.`);
+  };
+
+  const handleRemoveServant = async (servantName: string) => {
+    const nextPins = { ...settings.servant_pins };
+    delete nextPins[servantName];
+    const saved = await dataService.saveSettings({
+      ...settings,
+      servant_pins: nextPins,
+    });
+    setSettings(saved);
+    showToast(`تم حذف الخادم ${servantName}.`);
+  };
+
+  const handleAddYouth = async (newRecord: YouthRecord) => {
+    setSavingRecord(true);
+    try {
+      const saved = await dataService.updateRecord(newRecord);
+      setRecords((prev) => [saved, ...prev]);
+
+      // Ensure brand-new servant name is also registered in servant_pins
+      const sName = saved.servant_name?.trim();
+      if (sName && !settings.servant_pins[sName]) {
+        const nextSettings = await dataService.saveSettings({
+          ...settings,
+          servant_pins: { ...settings.servant_pins, [sName]: '0000' },
+        });
+        setSettings(nextSettings);
+      }
+
+      setAddYouthModalOpen(false);
+      setAddYouthDefaultServant(undefined);
+      showToast(`تمت إضافة الشاب ${saved.youth_name} لقائمة الافتقاد بنجاح.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر إضافة الشاب.');
+    } finally {
+      setSavingRecord(false);
+    }
+  };
+
   const handleUpdateAdminPin = async (newPin: string) => {
     const nextSettings: AppSettings = { ...settings, admin_pin: newPin };
     const saved = await dataService.saveSettings(nextSettings);
@@ -363,6 +426,16 @@ export default function App() {
           </nav>
 
           <div className="p-4 border-t border-slate-100 space-y-2.5">
+            {!isAdmin && (
+              <button
+                type="button"
+                onClick={() => setServantPinModalOpen(true)}
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-blue-900/20 bg-blue-900/5 text-xs font-bold text-blue-900 hover:bg-blue-900/10 transition-colors cursor-pointer"
+              >
+                <KeyRound className="w-4 h-4 shrink-0" />
+                <span>تغيير الرقم السري</span>
+              </button>
+            )}
             <PWAInstallButton variant="full" />
             <button
               type="button"
@@ -387,6 +460,17 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {!isAdmin && (
+              <button
+                type="button"
+                onClick={() => setServantPinModalOpen(true)}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-blue-900 hover:bg-blue-900/5 cursor-pointer"
+                aria-label="تغيير الرقم السري"
+                title="تغيير الرقم السري"
+              >
+                <KeyRound className="w-4 h-4" />
+              </button>
+            )}
             <PWAInstallButton variant="compact" />
             <button
               type="button"
@@ -429,18 +513,40 @@ export default function App() {
                   </p>
                 </div>
 
-                {isAdmin && (
+                {isAdmin ? (
+                  <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddYouthDefaultServant(servantFilter !== 'all' ? servantFilter : undefined);
+                        setAddYouthModalOpen(true);
+                      }}
+                      className="min-h-[44px] flex items-center gap-2 rounded-xl bg-blue-900 px-4 text-xs sm:text-sm font-bold text-white hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <UserPlus className="w-4 h-4 shrink-0" />
+                      <span>إضافة شاب</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        exportVisitationExcel(filteredRecords, 'راعينا_تصدير_سريع');
+                        showToast(`تم تصدير ${filteredRecords.length} سجل إلى ملف Excel.`);
+                      }}
+                      disabled={filteredRecords.length === 0}
+                      className="min-h-[44px] flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs sm:text-sm font-bold text-blue-900 hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Download className="w-4 h-4 shrink-0" />
+                      <span>تصدير ({filteredRecords.length})</span>
+                    </button>
+                  </div>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => {
-                      exportVisitationExcel(filteredRecords, 'راعينا_تصدير_سريع');
-                      showToast(`تم تصدير ${filteredRecords.length} سجل إلى ملف Excel.`);
-                    }}
-                    disabled={filteredRecords.length === 0}
-                    className="min-h-[44px] self-start sm:self-auto flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs sm:text-sm font-bold text-blue-900 hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    onClick={() => setServantPinModalOpen(true)}
+                    className="min-h-[44px] self-start sm:self-auto flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs sm:text-sm font-bold text-blue-900 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <Download className="w-4 h-4 shrink-0" />
-                    <span>تصدير القائمة ({filteredRecords.length})</span>
+                    <KeyRound className="w-4 h-4 shrink-0" />
+                    <span>تغيير رقمي السري</span>
                   </button>
                 )}
               </div>
@@ -650,6 +756,12 @@ export default function App() {
               records={records}
               settings={settings}
               onUpdateServantPin={handleUpdateServantPin}
+              onAddServant={handleAddServant}
+              onRemoveServant={handleRemoveServant}
+              onOpenAddYouthForServant={(servantName) => {
+                setAddYouthDefaultServant(servantName);
+                setAddYouthModalOpen(true);
+              }}
               onSelectServantFilter={(servantName) => {
                 setServantFilter(servantName);
                 setActiveFilter('all');
@@ -728,6 +840,31 @@ export default function App() {
       />
 
       <SupabaseSqlModal open={sqlModalOpen} onClose={() => setSqlModalOpen(false)} />
+
+      {isAdmin && (
+        <AddYouthModal
+          open={addYouthModalOpen}
+          servants={distinctServants}
+          existingCodes={existingYouthCodes}
+          defaultServantName={addYouthDefaultServant}
+          saving={savingRecord}
+          onClose={() => {
+            setAddYouthModalOpen(false);
+            setAddYouthDefaultServant(undefined);
+          }}
+          onAdd={handleAddYouth}
+        />
+      )}
+
+      {!isAdmin && session.servantName && (
+        <ServantPinModal
+          open={servantPinModalOpen}
+          servantName={session.servantName}
+          currentExpectedPin={settings.servant_pins[session.servantName] || '0000'}
+          onClose={() => setServantPinModalOpen(false)}
+          onSavePin={(newPin) => handleUpdateServantPin(session.servantName!, newPin)}
+        />
+      )}
 
       {/* Toast Notification */}
       {toastMessage && (
