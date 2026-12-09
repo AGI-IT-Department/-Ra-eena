@@ -273,6 +273,50 @@ export default function App() {
     showToast(`تم تحديث الرقم السري للخادم ${servantName}.`);
   };
 
+  const handleUpdateServantAccount = async (
+    oldName: string,
+    updates: { newName: string; newPin?: string }
+  ) => {
+    const cleanNewName = updates.newName.trim();
+    const renamed = cleanNewName && cleanNewName !== oldName;
+
+    if (renamed) {
+      await dataService.renameServant(oldName, cleanNewName);
+      setRecords((prev) =>
+        prev.map((r) =>
+          r.servant_name.trim() === oldName ? { ...r, servant_name: cleanNewName } : r
+        )
+      );
+    }
+
+    const nextPins = { ...settings.servant_pins };
+    const existingPin = nextPins[oldName] || '0000';
+    if (renamed) {
+      delete nextPins[oldName];
+    }
+    nextPins[cleanNewName] = updates.newPin || existingPin;
+
+    const savedSettings = await dataService.saveSettings({
+      ...settings,
+      servant_pins: nextPins,
+    });
+    setSettings(savedSettings);
+
+    if (renamed && session?.role === 'servant') {
+      const nextSession: AuthSession = { role: 'servant', servantName: cleanNewName };
+      setSession(nextSession);
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
+    }
+
+    if (renamed && updates.newPin) {
+      showToast(`تم تحديث اسمك إلى «${cleanNewName}» وتغيير الرقم السري بنجاح.`);
+    } else if (renamed) {
+      showToast(`تم تعديل اسم الخادم إلى «${cleanNewName}» بنجاح.`);
+    } else {
+      showToast('تم تغيير الرقم السري الخاص بك بنجاح.');
+    }
+  };
+
   const handleAddServant = async (servantName: string, pin: string) => {
     const cleanName = servantName.trim();
     const nextSettings: AppSettings = {
@@ -433,7 +477,7 @@ export default function App() {
                 className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-blue-900/20 bg-blue-900/5 text-xs font-bold text-blue-900 hover:bg-blue-900/10 transition-colors cursor-pointer"
               >
                 <KeyRound className="w-4 h-4 shrink-0" />
-                <span>تغيير الرقم السري</span>
+                <span>تعديل اسمي ورقمي السري</span>
               </button>
             )}
             <PWAInstallButton variant="full" />
@@ -546,7 +590,7 @@ export default function App() {
                     className="min-h-[44px] self-start sm:self-auto flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs sm:text-sm font-bold text-blue-900 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <KeyRound className="w-4 h-4 shrink-0" />
-                    <span>تغيير رقمي السري</span>
+                    <span>تعديل اسمي ورقمي السري</span>
                   </button>
                 )}
               </div>
@@ -860,9 +904,10 @@ export default function App() {
         <ServantPinModal
           open={servantPinModalOpen}
           servantName={session.servantName}
+          allServantNames={distinctServants}
           currentExpectedPin={settings.servant_pins[session.servantName] || '0000'}
           onClose={() => setServantPinModalOpen(false)}
-          onSavePin={(newPin) => handleUpdateServantPin(session.servantName!, newPin)}
+          onSaveAccount={(updates) => handleUpdateServantAccount(session.servantName!, updates)}
         />
       )}
 

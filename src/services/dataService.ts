@@ -246,6 +246,31 @@ export const dataService = {
     return settings;
   },
 
+  async renameServant(oldName: string, newName: string): Promise<void> {
+    const cleanOld = oldName.trim();
+    const cleanNew = newName.trim();
+    if (!cleanOld || !cleanNew || cleanOld === cleanNew) return;
+
+    const now = new Date().toISOString();
+    if (supabaseClient) {
+      const { error } = await supabaseClient
+        .from('youth_visitation')
+        .update({ servant_name: cleanNew, updated_at: now })
+        .eq('servant_name', cleanOld);
+
+      if (error) {
+        throw new Error(`تعذر تحديث اسم الخادم في Supabase: ${error.message}`);
+      }
+      return;
+    }
+
+    const current = readLocalRecords();
+    const updated = current.map((r) =>
+      r.servant_name.trim() === cleanOld ? { ...r, servant_name: cleanNew, updated_at: now } : r
+    );
+    writeLocalRecords(updated);
+  },
+
   async resetLocalSampleData(): Promise<YouthRecord[]> {
     const fresh = SAMPLE_YOUTH_RECORDS.map(sanitizeRecord);
     writeLocalRecords(fresh);

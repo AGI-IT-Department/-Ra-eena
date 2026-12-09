@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronDown, KeyRound, ShieldCheck, Users } from 'lucide-react';
+import { KeyRound, ShieldCheck, User, Users } from 'lucide-react';
 import type { AppSettings, AuthSession } from '../types/visitation';
 import { normalizeDigits } from '../utils/helpers';
 import { RaeenaLogo } from './RaeenaLogo';
@@ -12,6 +12,16 @@ interface LoginScreenProps {
   onLogin: (session: AuthSession) => void;
 }
 
+function normalizeArabicName(input: string): string {
+  return input
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .toLowerCase();
+}
+
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   servants,
   settings,
@@ -19,11 +29,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onLogin,
 }) => {
   const [activeTab, setActiveTab] = useState<'servant' | 'admin'>('servant');
-  const [selectedServant, setSelectedServant] = useState<string>(servants[0] || '');
+  const [servantNameInput, setServantNameInput] = useState('');
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
-
-  const effectiveServant = selectedServant || servants[0] || '';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,16 +39,32 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     const normalizedPin = normalizeDigits(pin).trim();
 
     if (activeTab === 'servant') {
-      if (!effectiveServant) {
-        setError('لا يوجد خدام مسجلون بعد. يرجى الدخول بحساب الإدارة واستيراد ملف الإكسل أولاً.');
+      const typed = servantNameInput.trim();
+      if (!typed) {
+        setError('يرجى كتابة اسم الخادم.');
         return;
       }
-      const expectedPin = settings.servant_pins[effectiveServant] || '0000';
+
+      if (servants.length === 0) {
+        setError('لا يوجد خدام مسجلون بعد. يرجى الدخول بحساب الإدارة لإضافة الخدام أولاً.');
+        return;
+      }
+
+      const normTyped = normalizeArabicName(typed);
+      const matchedServant = servants.find((s) => normalizeArabicName(s) === normTyped);
+
+      if (!matchedServant) {
+        setError('اسم الخادم أو الرقم السري غير صحيح. تأكد من البيانات المرسلة لك.');
+        return;
+      }
+
+      const expectedPin = settings.servant_pins[matchedServant] || '0000';
       if (normalizedPin !== expectedPin) {
-        setError('الرقم السري للخادم غير صحيح. يرجى المحاولة مرة أخرى.');
+        setError('اسم الخادم أو الرقم السري غير صحيح. تأكد من البيانات المرسلة لك.');
         return;
       }
-      onLogin({ role: 'servant', servantName: effectiveServant });
+
+      onLogin({ role: 'servant', servantName: matchedServant });
     } else {
       const expectedAdminPin = settings.admin_pin || '1234';
       if (normalizedPin !== expectedAdminPin) {
@@ -105,7 +129,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <div className="mb-6">
               <h2 className="text-xl font-bold text-slate-900">تسجيل الدخول للخدمة</h2>
               <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                اختر نوع الحساب وأدخل الرقم السري للمتابعة
+                اختر نوع الحساب وأدخل بياناتك للمتابعة
               </p>
             </div>
 
@@ -156,36 +180,30 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               {activeTab === 'servant' && (
                 <div>
                   <label
-                    htmlFor="servant-select"
+                    htmlFor="servant-name-input"
                     className="block text-sm font-semibold text-slate-700 mb-2"
                   >
                     اسم الخادم
                   </label>
                   <div className="relative">
-                    <select
-                      id="servant-select"
-                      value={effectiveServant}
-                      onChange={(e) => setSelectedServant(e.target.value)}
-                      className="w-full min-h-[48px] appearance-none rounded-xl border border-slate-300 bg-white pr-4 pl-10 text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
-                    >
-                      {servants.length === 0 ? (
-                        <option value="">لا يوجد خدام بعد</option>
-                      ) : (
-                        servants.map((name) => (
-                          <option key={name} value={name}>
-                            {name}
-                          </option>
-                        ))
-                      )}
-                    </select>
-                    <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      id="servant-name-input"
+                      type="text"
+                      value={servantNameInput}
+                      onChange={(e) => setServantNameInput(e.target.value)}
+                      placeholder="اكتب اسمك كما هو مسجل في الخدمة..."
+                      autoComplete="username"
+                      required
+                      className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white pr-11 pl-4 text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                    />
+                    <User className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
                   </div>
                 </div>
               )}
 
               <div>
                 <label htmlFor="pin-input" className="block text-sm font-semibold text-slate-700 mb-2">
-                  {activeTab === 'servant' ? 'الرقم السري للخادم (4 أرقام)' : 'الرقم السري للإدارة'}
+                  {activeTab === 'servant' ? 'الرقم السري للخادم' : 'الرقم السري للإدارة'}
                 </label>
                 <div className="relative">
                   <input
@@ -198,6 +216,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     placeholder="••••"
                     dir="ltr"
                     autoComplete="current-password"
+                    required
                     className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-11 text-center text-lg font-code tracking-[0.45em] text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
                   />
                   <KeyRound className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, History, Save, X } from 'lucide-react';
+import { Check, History, Save, Trash2, X } from 'lucide-react';
 import {
   ABSENCE_REASON_CHIPS,
   EMIRATE_CHIPS,
@@ -35,6 +35,7 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
   const [visitRequired, setVisitRequired] = useState('');
   const [notes, setNotes] = useState('');
   const [callNote, setCallNote] = useState('');
+  const [callHistory, setCallHistory] = useState<CallHistoryEntry[]>([]);
 
   useEffect(() => {
     if (!record) return;
@@ -45,6 +46,7 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
     setVisitRequired(record.visit_required || 'لا');
     setNotes(record.notes || '');
     setCallNote('');
+    setCallHistory(record.call_history || []);
 
     const rawChurch = (record.another_church || '').trim();
     if (!rawChurch) {
@@ -113,7 +115,7 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
       residency_status: residencyStatus.trim(),
       visit_required: visitRequired.trim(),
       notes: notes.trim(),
-      call_history: [newLogEntry, ...(record.call_history || [])],
+      call_history: [newLogEntry, ...callHistory],
       updated_at: new Date().toISOString(),
     };
 
@@ -306,8 +308,9 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                     key={opt}
                     type="button"
                     onClick={() => {
-                      setAnotherChurchChoice(opt);
-                      if (opt === 'لا') setAnotherChurchName('');
+                      const next = active ? '' : opt;
+                      setAnotherChurchChoice(next);
+                      if (next !== 'نعم') setAnotherChurchName('');
                     }}
                     className={`min-h-[44px] rounded-xl border text-sm font-bold transition-colors cursor-pointer ${
                       active
@@ -362,21 +365,34 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
           </div>
 
           {/* 7. Call History Timeline */}
-          {record.call_history && record.call_history.length > 0 && (
+          {callHistory.length > 0 && (
             <div className="pt-4 border-t border-slate-200">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-700 mb-3">
                 <History className="w-4 h-4 text-blue-900" />
-                <span>سجل المتابعات السابقة ({record.call_history.length})</span>
+                <span>سجل المتابعات السابقة ({callHistory.length})</span>
               </div>
               <ul className="space-y-2.5 max-h-40 overflow-y-auto">
-                {record.call_history.map((entry, idx) => (
+                {callHistory.map((entry, idx) => (
                   <li
                     key={`${entry.date}-${idx}`}
                     className="rounded-xl bg-slate-50 border border-slate-200/70 px-3.5 py-2.5 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2 text-slate-500 mb-1">
                       <span className="font-semibold text-slate-700">{entry.servant}</span>
-                      <span className="tabular-nums">{formatArabicDateTime(entry.date)}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="tabular-nums">{formatArabicDateTime(entry.date)}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCallHistory((prev) => prev.filter((_, itemIdx) => itemIdx !== idx))
+                          }
+                          className="p-1 rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                          title="حذف هذه الملاحظة من السجل"
+                          aria-label="حذف الملاحظة"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                     <p className="text-slate-700 leading-relaxed">{entry.note}</p>
                   </li>

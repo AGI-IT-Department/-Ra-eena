@@ -342,21 +342,47 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                     </button>
                   </div>
 
-                  {servant.total > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <a
-                      href={waUrl}
+                      href={`https://wa.me/?text=${encodeURIComponent(
+                        [
+                          `سلام ونعمة يا خادمنا الغالي ${servant.name} 🤍`,
+                          `بيانات دخولك على تطبيق راعِينا | Ra'eena:`,
+                          `• الرابط: ${typeof window !== 'undefined' ? window.location.origin : ''}`,
+                          `• اسم الخادم: ${servant.name}`,
+                          `• الرقم السري: ${currentPin}`,
+                          `يمكنك تعديل اسمك أو رقمك السري بسهولة بعد الدخول.`,
+                        ].join('\n')
+                      )}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-bold hover:bg-emerald-700 transition-colors"
+                      className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border border-blue-900/20 bg-blue-900/5 text-blue-950 text-xs font-bold hover:bg-blue-900/10 transition-colors px-3"
                     >
-                      <MessageCircle className="w-4 h-4 shrink-0" />
-                      <span>إرسال قائمة الافتقاد للخادم عبر واتساب</span>
+                      <KeyRound className="w-4 h-4 shrink-0" />
+                      <span>إرسال بيانات الدخول</span>
                     </a>
-                  ) : (
-                    <p className="text-center text-xs text-slate-400 py-2">
-                      لم يتم إسناد شباب لهذا الخادم بعد — اضغط &laquo;إضافة شاب&raquo; بالأعلى
-                    </p>
-                  )}
+
+                    {servant.total > 0 ? (
+                      <a
+                        href={waUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition-colors px-3"
+                      >
+                        <MessageCircle className="w-4 h-4 shrink-0" />
+                        <span>إرسال قائمة الشباب</span>
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onOpenAddYouthForServant(servant.name)}
+                        className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 text-slate-600 hover:border-blue-900 hover:text-blue-900 text-xs font-bold transition-colors px-3 cursor-pointer"
+                      >
+                        <UserPlus className="w-4 h-4 shrink-0" />
+                        <span>إسناد أول شاب</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
