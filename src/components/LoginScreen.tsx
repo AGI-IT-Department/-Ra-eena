@@ -144,62 +144,63 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
       )}
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 max-w-6xl w-full mx-auto items-center px-4 py-8 sm:px-6 lg:gap-12">
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 max-w-6xl w-full mx-auto items-center px-4 py-3.5 sm:py-6 lg:py-8 sm:px-6 lg:gap-12">
         {/* Pastoral Identity Panel */}
-        <section className="lg:col-span-6 flex flex-col items-center lg:items-start text-center lg:text-right mb-8 lg:mb-0">
-          <div className="flex items-center gap-4 mb-6">
-            <RaeenaLogo
-              size={72}
-              className="shadow-md ring-1 ring-sky-200/80 rounded-[22px] shrink-0"
-            />
-            <div className="text-right">
-              <h1 className="flex items-center gap-2.5 text-3xl sm:text-4xl font-black tracking-tight leading-normal">
-                <span className="text-[#0B4A8B] py-0.5">راعِينا</span>
-                <span className="text-amber-400/80 font-light text-2xl sm:text-3xl select-none">
-                  |
-                </span>
-                <span
-                  dir="ltr"
-                  className="text-[#C8881C] font-extrabold text-2xl sm:text-[28px] tracking-wide"
-                >
-                  Ra&apos;eena
-                </span>
-              </h1>
-              <p className="text-xs sm:text-sm font-bold text-[#006CBE]/85 mt-0.5 tracking-wide">
-                خدمة افتقاد الشباب
-              </p>
+        <section className="lg:col-span-6 flex flex-col items-stretch lg:items-start text-right mb-3.5 lg:mb-0 max-w-md lg:max-w-xl w-full mx-auto lg:mx-0">
+          {/* Top Brand Row + Compact Top-Left Install Icon */}
+          <div className="flex items-center justify-between gap-2.5 w-full mb-3 lg:mb-5">
+            <div className="flex items-center gap-3 min-w-0">
+              <RaeenaLogo
+                size={54}
+                className="shadow-md ring-1 ring-sky-200/80 rounded-2xl shrink-0"
+              />
+              <div className="text-right min-w-0">
+                <h1 className="flex items-center gap-2 text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight leading-normal">
+                  <span className="text-[#0B4A8B] py-0.5">راعِينا</span>
+                  <span className="text-amber-400/80 font-light text-xl sm:text-2xl lg:text-3xl select-none">
+                    |
+                  </span>
+                  <span
+                    dir="ltr"
+                    className="text-[#C8881C] font-extrabold text-xl sm:text-2xl lg:text-[28px] tracking-wide"
+                  >
+                    Ra&apos;eena
+                  </span>
+                </h1>
+                <p className="text-[11px] sm:text-xs lg:text-sm font-bold text-[#006CBE]/85 -mt-0.5 tracking-wide">
+                  خدمة افتقاد الشباب
+                </p>
+              </div>
             </div>
+
+            <PWAInstallButton variant="icon" showFallbackHint />
           </div>
 
-          {/* Scripture Verse — Warm Burnished Gold, Clean Balanced Cairo Typography */}
-          <blockquote className="w-full max-w-xl rounded-2xl border-r-[3px] border-[#D4942A] bg-gradient-to-l from-amber-50/90 via-amber-50/40 to-white/70 px-5 py-4 mb-5 text-right shadow-[0_1px_2px_rgba(180,105,14,0.05)]">
-            <p className="text-[14.5px] sm:text-[16px] font-bold leading-[1.95] text-[#8F560B]">
+          {/* Compact Scripture Verse */}
+          <blockquote className="w-full rounded-xl sm:rounded-2xl border-r-[3px] border-[#D4942A] bg-gradient-to-l from-amber-50/90 via-amber-50/40 to-white/70 px-3.5 py-2.5 sm:px-4 sm:py-3.5 mb-2.5 lg:mb-4 text-right shadow-[0_1px_2px_rgba(180,105,14,0.05)]">
+            <p className="text-[12.5px] sm:text-[14.5px] lg:text-[15.5px] font-bold leading-[1.7] sm:leading-[1.85] text-[#8F560B]">
               «أنا هو الراعي الصالح... أرعى غنمي وأربضها، وأطلب الضال، وأسترد المطرود، وأجبر
               الكسير، وأعصب الجريح»
             </p>
-            <footer className="mt-1.5 text-left text-xs font-extrabold text-[#B87314]/90 tracking-wide">
+            <footer className="mt-1 text-left text-[11px] sm:text-xs font-extrabold text-[#B87314]/90 tracking-wide">
               (يو 10 | حز 34)
             </footer>
           </blockquote>
 
-          {/* App Description — Cool Deep Slate-Blue Harmonized with Brand Blue */}
-          <p className="text-slate-600 text-sm sm:text-[15.5px] font-medium leading-[1.9] max-w-xl mb-6">
+          {/* Compact App Description */}
+          <p className="text-slate-600 text-[12px] sm:text-sm lg:text-[15px] font-medium leading-[1.65] sm:leading-[1.85] w-full">
             <strong className="font-extrabold text-[#0B4A8B]">راعينا</strong> — لوحة متكاملة لإدارة
             خدمة الافتقاد؛ تجمع بين سرعة الوصول للشباب ومتابعة الخدام وتوزيع الحالات، مع مؤشرات
             وأدوات ذكية تدعم نمو الخدمة واستمراريتها.
           </p>
-
-          <div className="w-full max-w-xs lg:w-auto">
-            <PWAInstallButton variant="full" showFallbackHint />
-          </div>
         </section>
 
         {/* Login Form Card */}
         <section className="lg:col-span-6 w-full max-w-md mx-auto">
-          <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-8">
-            <div className="mb-6">
-              <h2 className="text-xl font-bold text-slate-900">تسجيل الدخول للخدمة</h2>
-              <p className="text-xs sm:text-sm text-slate-500 mt-1">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-sm p-4 sm:p-7">
+            <div className="mb-3.5 sm:mb-5">
+              <h2 className="text-base sm:text-xl font-bold text-slate-900">تسجيل الدخول للخدمة</h2>
+              <p className="text-[11px] sm:text-sm text-slate-500 mt-0.5">
                 اختر نوع الحساب وأدخل بياناتك للمتابعة
               </p>
             </div>
@@ -207,7 +208,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             {/* Role Tabs */}
             <div
               role="tablist"
-              className="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-slate-100 mb-6"
+              className="grid grid-cols-2 gap-1.5 p-1 sm:p-1.5 rounded-xl sm:rounded-2xl bg-slate-100 mb-3.5 sm:mb-5"
             >
               <button
                 type="button"
@@ -218,7 +219,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   setPin('');
                   setError('');
                 }}
-                className={`min-h-[44px] flex items-center justify-center gap-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
+                className={`min-h-[40px] sm:min-h-[44px] flex items-center justify-center gap-2 rounded-lg sm:rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
                   activeTab === 'servant'
                     ? 'bg-blue-900 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -236,7 +237,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   setPin('');
                   setError('');
                 }}
-                className={`min-h-[44px] flex items-center justify-center gap-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
+                className={`min-h-[40px] sm:min-h-[44px] flex items-center justify-center gap-2 rounded-lg sm:rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
                   activeTab === 'admin'
                     ? 'bg-blue-900 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -247,12 +248,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-5">
+            <form onSubmit={handleSubmit} className="space-y-3 sm:space-y-4">
               {activeTab === 'servant' && (
                 <div ref={comboRef} className="relative">
                   <label
                     htmlFor="servant-name-input"
-                    className="block text-sm font-semibold text-slate-700 mb-2"
+                    className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5"
                   >
                     اسم الخادم
                   </label>
@@ -275,7 +276,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       aria-controls="servant-search-listbox"
                       aria-autocomplete="list"
                       required
-                      className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white pr-11 pl-10 text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                      className="w-full min-h-[44px] sm:min-h-[48px] rounded-xl border border-slate-300 bg-white pr-11 pl-10 text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
                     />
                     <Search className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
                     {servantNameInput && (
@@ -338,7 +339,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               )}
 
               <div>
-                <label htmlFor="pin-input" className="block text-sm font-semibold text-slate-700 mb-2">
+                <label htmlFor="pin-input" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                   {activeTab === 'servant' ? 'الرقم السري للخادم' : 'الرقم السري للإدارة'}
                 </label>
                 <div className="relative">
@@ -354,7 +355,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     dir="ltr"
                     autoComplete="current-password"
                     required
-                    className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-11 text-center text-lg font-code tracking-[0.45em] text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                    className="w-full min-h-[44px] sm:min-h-[48px] rounded-xl border border-slate-300 bg-white px-11 text-center text-lg font-code tracking-[0.45em] text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
                   />
                   <KeyRound className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
                 </div>
@@ -363,7 +364,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               {error && (
                 <div
                   role="alert"
-                  className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs sm:text-sm font-medium text-rose-800"
+                  className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-2.5 text-xs sm:text-sm font-medium text-rose-800"
                 >
                   {error}
                 </div>
@@ -371,7 +372,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
               <button
                 type="submit"
-                className="w-full min-h-[48px] rounded-xl bg-blue-900 text-white text-sm sm:text-base font-bold hover:bg-blue-800 active:scale-[0.99] transition-all shadow-sm cursor-pointer"
+                className="w-full min-h-[44px] sm:min-h-[48px] rounded-xl bg-blue-900 text-white text-sm sm:text-base font-bold hover:bg-blue-800 active:scale-[0.99] transition-all shadow-sm cursor-pointer"
               >
                 {activeTab === 'servant' ? 'دخول لمتابعة شبابي' : 'دخول لوحة أمين الخدمة'}
               </button>

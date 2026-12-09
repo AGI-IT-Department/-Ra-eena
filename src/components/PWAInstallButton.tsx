@@ -3,7 +3,7 @@ import { Download, Share, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
-  variant?: 'compact' | 'full';
+  variant?: 'compact' | 'full' | 'icon';
   showFallbackHint?: boolean;
 }
 
@@ -35,14 +35,28 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       <button
         type="button"
         onClick={handleTrigger}
+        aria-label="تثبيت التطبيق"
+        title="تثبيت التطبيق"
         className={
-          variant === 'full'
+          variant === 'icon'
+            ? 'h-10 w-10 flex items-center justify-center rounded-xl border border-amber-500/35 bg-amber-50/90 text-amber-800 hover:bg-amber-100 active:scale-95 transition-all shrink-0 cursor-pointer shadow-2xs'
+            : variant === 'full'
             ? 'w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-amber-600/30 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
             : 'min-h-[40px] flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-900 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
         }
       >
-        {isInstallable ? <Download className="w-4 h-4 shrink-0" /> : <Smartphone className="w-4 h-4 shrink-0" />}
-        <span>تثبيت التطبيق</span>
+        {variant === 'icon' ? (
+          <Download className="w-[18px] h-[18px] shrink-0" />
+        ) : (
+          <>
+            {isInstallable ? (
+              <Download className="w-4 h-4 shrink-0" />
+            ) : (
+              <Smartphone className="w-4 h-4 shrink-0" />
+            )}
+            <span>تثبيت التطبيق</span>
+          </>
+        )}
       </button>
 
       {showGuide && (
