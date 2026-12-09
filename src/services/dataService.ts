@@ -3,23 +3,46 @@ import type { AppSettings, CallHistoryEntry, YouthRecord } from '../types/visita
 import { SAMPLE_YOUTH_RECORDS } from '../data/seedData';
 import { normalizeUAEPhone } from '../utils/helpers';
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+const RAW_SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)
+  ?.trim()
+  .replace(/^["']|["']$/g, '');
+const RAW_SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)
+  ?.trim()
+  .replace(/^["']|["']$/g, '');
 
 const LOCAL_RECORDS_KEY = 'raeena_youth_visitation_v1';
 const LOCAL_SETTINGS_KEY = 'raeena_settings_v1';
 
-export const isSupabaseConfigured = Boolean(
-  SUPABASE_URL &&
-    SUPABASE_ANON_KEY &&
-    !SUPABASE_URL.includes('YOUR_PROJECT_ID') &&
-    !SUPABASE_ANON_KEY.includes('YOUR_SUPABASE_ANON_KEY')
-);
-
-let supabaseClient: SupabaseClient | null = null;
-if (isSupabaseConfigured && SUPABASE_URL && SUPABASE_ANON_KEY) {
-  supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+function isValidHttpUrl(value: string | undefined): value is string {
+  if (!value) return false;
+  if (value.includes('YOUR_PROJECT_ID') || value.includes('MY_SUPABASE')) return false;
+  try {
+    const parsed = new URL(value);
+    return (parsed.protocol === 'https:' || parsed.protocol === 'http:') && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
 }
+
+function createSafeSupabaseClient(): SupabaseClient | null {
+  if (
+    !isValidHttpUrl(RAW_SUPABASE_URL) ||
+    !RAW_SUPABASE_ANON_KEY ||
+    RAW_SUPABASE_ANON_KEY.includes('YOUR_SUPABASE_ANON_KEY') ||
+    RAW_SUPABASE_ANON_KEY.includes('MY_SUPABASE')
+  ) {
+    return null;
+  }
+  try {
+    return createClient(RAW_SUPABASE_URL, RAW_SUPABASE_ANON_KEY);
+  } catch {
+    return null;
+  }
+}
+
+const supabaseClient: SupabaseClient | null = createSafeSupabaseClient();
+
+export const isSupabaseConfigured = Boolean(supabaseClient);
 
 const DEFAULT_SETTINGS: AppSettings = {
   admin_pin: '1234',
