@@ -1,0 +1,6 @@
+{
+  "name": "راعِينا | Ra'eena",
+  "description": "نظام راعِينا لمتابعة افتقاد الشباب الكنسي مع دعم العمل كتطبيق PWA والمزامنة مع Supabase واستيراد وتصدير ملفات إكسل.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

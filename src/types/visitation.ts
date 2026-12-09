@@ -1,0 +1,103 @@
+export interface CallHistoryEntry {
+  date: string;
+  servant: string;
+  note: string;
+}
+
+export interface YouthRecord {
+  week_label: string;
+  servant_name: string;
+  youth_code: string;
+  youth_name: string;
+  phone: string;
+  last_attendance: string;
+  reference_date: string;
+  total_weeks_2026: number;
+  attended_count: number;
+  consecutive_absent: number;
+  total_absent_2026: number;
+  in_or_out_uae: string;
+  emirate_area: string;
+  absence_reason: string;
+  another_church: string;
+  residency_status: string;
+  visit_required: string;
+  notes: string;
+  is_latest_batch: boolean;
+  call_history: CallHistoryEntry[];
+  updated_at: string;
+}
+
+export interface AppSettings {
+  admin_pin: string;
+  servant_pins: Record<string, string>;
+}
+
+export type UserRole = 'admin' | 'servant';
+
+export interface AuthSession {
+  role: UserRole;
+  servantName?: string;
+}
+
+export type FilterKey =
+  | 'all'
+  | 'latest_batch'
+  | 'absent_2_3'
+  | 'missing_info'
+  | 'visit_required';
+
+export type AdminTab = 'followup' | 'servants' | 'import_export' | 'analytics' | 'settings';
+
+export interface ImportSummary {
+  added: number;
+  updated: number;
+  skipped: number;
+  total: number;
+  markedAsLatest: boolean;
+  fileName: string;
+}
+
+export const EXCEL_COLUMNS: Array<{ key: keyof YouthRecord; header: string }> = [
+  { key: 'week_label', header: 'الأسبوع الأول' },
+  { key: 'servant_name', header: 'الخادم' },
+  { key: 'youth_code', header: 'كود الشاب' },
+  { key: 'youth_name', header: 'اسم الشاب' },
+  { key: 'phone', header: 'التليفون' },
+  { key: 'last_attendance', header: 'آخر حضور سابق' },
+  { key: 'reference_date', header: 'تاريخ مرجع الحصر' },
+  { key: 'total_weeks_2026', header: 'عدد الأسابيع خلال السنة 2026' },
+  { key: 'attended_count', header: 'عدد اللقاءات التي حضرها' },
+  { key: 'consecutive_absent', header: 'أسابيع الانقطاع المتتالي' },
+  { key: 'total_absent_2026', header: 'أسابيع الغياب من أول شهر يناير 2026' },
+  { key: 'in_or_out_uae', header: 'داخل أو خارج الإمارات' },
+  { key: 'emirate_area', header: 'الإمارة والمنطقة الحالية' },
+  { key: 'absence_reason', header: 'سبب الغياب' },
+  { key: 'another_church', header: 'كنيسة أخرى' },
+  { key: 'residency_status', header: 'اقامة او زيارة' },
+  { key: 'visit_required', header: 'زيارة مطلوبة للشاب' },
+  { key: 'notes', header: 'ملاحظات' },
+];
+
+export const EMIRATE_CHIPS = [
+  'دبي',
+  'الشارقة',
+  'عجمان',
+  'أبوظبي',
+  'رأس الخيمة',
+  'الفجيرة',
+  'أم القيوين',
+] as const;
+
+export const ABSENCE_REASON_CHIPS = [
+  'عمل / شفتات',
+  'سفر',
+  'دراسة',
+  'ظروف صحية',
+  'كنيسة أخرى',
+  'أخرى',
+] as const;
+
+export const IN_OUT_UAE_OPTIONS = ['داخل الإمارات', 'خارج الإمارات'] as const;
+export const RESIDENCY_OPTIONS = ['إقامة', 'زيارة'] as const;
+export const YES_NO_OPTIONS = ['نعم', 'لا'] as const;
