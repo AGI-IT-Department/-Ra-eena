@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { KeyRound, ShieldCheck, User, Users } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, KeyRound, Search, ShieldCheck, Users, X } from 'lucide-react';
 import type { AppSettings, AuthSession } from '../types/visitation';
 import { normalizeDigits } from '../utils/helpers';
 import { RaeenaLogo } from './RaeenaLogo';
@@ -30,8 +30,62 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'servant' | 'admin'>('servant');
   const [servantNameInput, setServantNameInput] = useState('');
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
+
+  const comboRef = useRef<HTMLDivElement>(null);
+  const pinInputRef = useRef<HTMLInputElement>(null);
+
+  const matchingServants = useMemo(() => {
+    const q = normalizeArabicName(servantNameInput);
+    if (!q) return servants;
+    return servants.filter((name) => normalizeArabicName(name).includes(q));
+  }, [servants, servantNameInput]);
+
+  useEffect(() => {
+    setHighlightedIndex(0);
+  }, [servantNameInput]);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (comboRef.current && !comboRef.current.contains(event.target as Node)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleSelectServant = (name: string) => {
+    setServantNameInput(name);
+    setDropdownOpen(false);
+    setError('');
+    setTimeout(() => pinInputRef.current?.focus(), 0);
+  };
+
+  const handleNameKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!dropdownOpen || matchingServants.length === 0) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightedIndex((prev) => (prev + 1) % matchingServants.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightedIndex((prev) => (prev - 1 + matchingServants.length) % matchingServants.length);
+    } else if (e.key === 'Enter' && servantNameInput.trim()) {
+      const exact = servants.find(
+        (s) => normalizeArabicName(s) === normalizeArabicName(servantNameInput)
+      );
+      if (!exact && matchingServants[highlightedIndex]) {
+        e.preventDefault();
+        handleSelectServant(matchingServants[highlightedIndex]);
+      }
+    } else if (e.key === 'Escape') {
+      setDropdownOpen(false);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,7 +95,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     if (activeTab === 'servant') {
       const typed = servantNameInput.trim();
       if (!typed) {
-        setError('يرجى كتابة اسم الخادم.');
+        setError('يرجى كتابة اسم الخادم أو اختياره من نتائج البحث.');
         return;
       }
 
@@ -51,10 +105,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       }
 
       const normTyped = normalizeArabicName(typed);
-      const matchedServant = servants.find((s) => normalizeArabicName(s) === normTyped);
+      let matchedServant = servants.find((s) => normalizeArabicName(s) === normTyped);
+
+      // If not exact match, allow unique partial match seamlessly
+      if (!matchedServant && matchingServants.length === 1) {
+        matchedServant = matchingServants[0];
+      }
 
       if (!matchedServant) {
-        setError('اسم الخادم أو الرقم السري غير صحيح. تأكد من البيانات المرسلة لك.');
+        setError('يرجى اختيار اسمك من نتائج البحث والتأكد من الرقم السري.');
         return;
       }
 
@@ -74,6 +133,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       onLogin({ role: 'admin' });
     }
   };
+
+  const showSuggestions = dropdownOpen && servantNameInput.trim().length > 0;
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
@@ -178,7 +239,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
             <form onSubmit={handleSubmit} className="space-y-5">
               {activeTab === 'servant' && (
-                <div>
+                <div ref={comboRef} className="relative">
                   <label
                     htmlFor="servant-name-input"
                     className="block text-sm font-semibold text-slate-700 mb-2"
@@ -190,14 +251,79 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       id="servant-name-input"
                       type="text"
                       value={servantNameInput}
-                      onChange={(e) => setServantNameInput(e.target.value)}
-                      placeholder="اكتب اسمك كما هو مسجل في الخدمة..."
-                      autoComplete="username"
+                      onFocus={() => setDropdownOpen(true)}
+                      onChange={(e) => {
+                        setServantNameInput(e.target.value);
+                        setDropdownOpen(true);
+                        setError('');
+                      }}
+                      onKeyDown={handleNameKeyDown}
+                      placeholder="اكتب أول حروف من اسمك للبحث..."
+                      autoComplete="off"
+                      role="combobox"
+                      aria-expanded={showSuggestions}
+                      aria-controls="servant-search-listbox"
+                      aria-autocomplete="list"
                       required
-                      className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white pr-11 pl-4 text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                      className="w-full min-h-[48px] rounded-xl border border-slate-300 bg-white pr-11 pl-10 text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
                     />
-                    <User className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
+                    <Search className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
+                    {servantNameInput && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setServantNameInput('');
+                          setDropdownOpen(false);
+                        }}
+                        className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        aria-label="مسح الاسم"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
+
+                  {/* Live Search Suggestions Dropdown (appears as servant types) */}
+                  {showSuggestions && (
+                    <ul
+                      id="servant-search-listbox"
+                      role="listbox"
+                      className="absolute z-30 mt-1.5 w-full max-h-56 overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-lg py-1.5"
+                    >
+                      {matchingServants.length === 0 ? (
+                        <li className="px-4 py-3 text-xs text-slate-500 text-center">
+                          لا يوجد خادم مطابق بهذا الاسم
+                        </li>
+                      ) : (
+                        matchingServants.map((name, idx) => {
+                          const isExact =
+                            normalizeArabicName(name) === normalizeArabicName(servantNameInput);
+                          const isHighlighted = idx === highlightedIndex;
+                          return (
+                            <li key={name} role="option" aria-selected={isExact}>
+                              <button
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  handleSelectServant(name);
+                                }}
+                                className={`w-full min-h-[44px] px-4 py-2 text-right text-sm font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                  isExact
+                                    ? 'bg-blue-900/8 text-blue-950'
+                                    : isHighlighted
+                                    ? 'bg-slate-100 text-slate-900'
+                                    : 'text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                <span className="truncate">{name}</span>
+                                {isExact && <Check className="w-4 h-4 text-blue-900 shrink-0" />}
+                              </button>
+                            </li>
+                          );
+                        })
+                      )}
+                    </ul>
+                  )}
                 </div>
               )}
 
@@ -207,6 +333,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </label>
                 <div className="relative">
                   <input
+                    ref={pinInputRef}
                     id="pin-input"
                     type="password"
                     inputMode="numeric"
