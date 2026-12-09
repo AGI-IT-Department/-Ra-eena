@@ -147,39 +147,49 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 max-w-6xl w-full mx-auto items-center px-4 py-8 sm:px-6 lg:gap-12">
         {/* Pastoral Identity Panel */}
         <section className="lg:col-span-6 flex flex-col items-center lg:items-start text-center lg:text-right mb-8 lg:mb-0">
-          <div className="flex items-center gap-4 mb-5">
-            <RaeenaLogo size={68} className="shadow-md rounded-[22px] shrink-0" />
+          <div className="flex items-center gap-4 mb-6">
+            <RaeenaLogo
+              size={72}
+              className="shadow-md ring-1 ring-sky-200/80 rounded-[22px] shrink-0"
+            />
             <div className="text-right">
-              <h1 className="text-3xl sm:text-4xl font-extrabold text-blue-950 tracking-tight">
-                راعِينا <span className="text-amber-600 font-bold text-2xl sm:text-3xl">| Ra&apos;eena</span>
+              <h1 className="flex items-center gap-2.5 text-3xl sm:text-4xl font-black tracking-tight leading-normal">
+                <span className="text-[#0B4A8B] py-0.5">راعِينا</span>
+                <span className="text-amber-400/80 font-light text-2xl sm:text-3xl select-none">
+                  |
+                </span>
+                <span
+                  dir="ltr"
+                  className="text-[#C8881C] font-extrabold text-2xl sm:text-[28px] tracking-wide"
+                >
+                  Ra&apos;eena
+                </span>
               </h1>
-              <p className="text-sm sm:text-base font-semibold text-amber-700 mt-1">
-                &laquo;أَنَا هُوَ الرَّاعِي الصَّالِحُ&raquo;
+              <p className="text-xs sm:text-sm font-bold text-[#006CBE]/85 mt-0.5 tracking-wide">
+                خدمة افتقاد الشباب
               </p>
             </div>
           </div>
 
-          <p className="text-slate-600 text-sm sm:text-base leading-relaxed max-w-lg mb-6">
-            نظام راعِينا لمتابعة افتقاد الشباب الكنسي — يجمع بيانات الخدام والشباب في مكان واحد مع
-            التواصل السريع عبر واتساب، وحفظ جهات الاتصال، واستيراد وتصدير كشوفات الإكسل بسلاسة.
+          {/* Scripture Verse — Warm Burnished Gold, Clean Balanced Cairo Typography */}
+          <blockquote className="w-full max-w-xl rounded-2xl border-r-[3px] border-[#D4942A] bg-gradient-to-l from-amber-50/90 via-amber-50/40 to-white/70 px-5 py-4 mb-5 text-right shadow-[0_1px_2px_rgba(180,105,14,0.05)]">
+            <p className="text-[14.5px] sm:text-[16px] font-bold leading-[1.95] text-[#8F560B]">
+              «أنا هو الراعي الصالح... أرعى غنمي وأربضها، وأطلب الضال، وأسترد المطرود، وأجبر
+              الكسير، وأعصب الجريح»
+            </p>
+            <footer className="mt-1.5 text-left text-xs font-extrabold text-[#B87314]/90 tracking-wide">
+              (يو 10 | حز 34)
+            </footer>
+          </blockquote>
+
+          {/* App Description — Cool Deep Slate-Blue Harmonized with Brand Blue */}
+          <p className="text-slate-600 text-sm sm:text-[15.5px] font-medium leading-[1.9] max-w-xl mb-6">
+            <strong className="font-extrabold text-[#0B4A8B]">راعينا</strong> — لوحة متكاملة لإدارة
+            خدمة الافتقاد؛ تجمع بين سرعة الوصول للشباب ومتابعة الخدام وتوزيع الحالات، مع مؤشرات
+            وأدوات ذكية تدعم نمو الخدمة واستمراريتها.
           </p>
 
-          <div className="hidden lg:grid grid-cols-3 gap-5 w-full max-w-lg pt-6 border-t border-slate-200/90 text-right">
-            <div>
-              <p className="text-lg font-bold text-blue-950 tabular-nums">18</p>
-              <p className="text-xs text-slate-500 mt-0.5">عمود إكسل مطابق</p>
-            </div>
-            <div>
-              <p className="text-lg font-bold text-blue-950">ضغطة واحدة</p>
-              <p className="text-xs text-slate-500 mt-0.5">واتساب واتصال وـ vCard</p>
-            </div>
-            <div>
-              <p className="text-lg font-bold text-blue-950">تطبيق PWA</p>
-              <p className="text-xs text-slate-500 mt-0.5">يعمل على أندرويد وآيفون</p>
-            </div>
-          </div>
-
-          <div className="mt-5 w-full max-w-xs lg:w-auto">
+          <div className="w-full max-w-xs lg:w-auto">
             <PWAInstallButton variant="full" showFallbackHint />
           </div>
         </section>
