@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Archive,
   BarChart3,
+  Check,
   CheckCircle2,
   ChevronDown,
   ClipboardList,
@@ -28,9 +30,13 @@ import {
   buildPersonalWhatsAppUrl,
   buildPrayerListWhatsAppMessage,
   DEFAULT_WHATSAPP_TEMPLATES,
+  getBirthdayInfo,
+  getPriorityRank,
   isAbsentTwoToThreeWeeks,
+  isArchivedRecord,
   isFollowUpDue,
   isMissingInfo,
+  isNeglectedYouth,
   normalizeDigits,
 } from './utils/helpers';
 import { exportVisitationExcel } from './utils/excel';
@@ -51,14 +57,17 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 
 const SESSION_STORAGE_KEY = 'raeena_auth_session_v1';
 
-const FILTER_OPTIONS: Array<{ key: FilterKey; label: string }> = [
+const FILTER_OPTIONS: Array<{ key: FilterKey; label: string; adminOnly?: boolean }> = [
   { key: 'all', label: 'الكل' },
   { key: 'due_followup', label: 'متابعات اليوم' },
+  { key: 'neglected_14d', label: 'بدون تواصل +14 يوم' },
+  { key: 'birthday_week', label: 'أعياد ميلاد الأسبوع' },
   { key: 'latest_batch', label: 'أحدث استيراد' },
   { key: 'absent_2_3', label: 'غياب 2-3 أسابيع' },
   { key: 'missing_info', label: 'بيانات ناقصة' },
   { key: 'visit_required', label: 'مطلوب زيارة' },
   { key: 'has_prayer', label: 'طلبات صلاة' },
+  { key: 'archived', label: 'الأرشيف', adminOnly: true },
 ];
 
 const ADMIN_NAV_ITEMS: Array<{ key: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
@@ -109,6 +118,7 @@ export default function App() {
   const [servantPinModalOpen, setServantPinModalOpen] = useState(false);
   const [addYouthModalOpen, setAddYouthModalOpen] = useState(false);
   const [addYouthDefaultServant, setAddYouthDefaultServant] = useState<string | undefined>(undefined);
+  const [busyArchiveCode, setBusyArchiveCode] = useState<string | null>(null);
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -177,16 +187,18 @@ export default function App() {
     localStorage.removeItem(SESSION_STORAGE_KEY);
   };
 
-  // Scope records by role (Servant ONLY sees their own assigned youth)
+  // Scope records by role (Servant ONLY sees their own active assigned youth — archived are hidden)
   const scopedRecords = useMemo(() => {
     if (!session) return [];
     if (session.role === 'servant' && session.servantName) {
-      return records.filter((r) => r.servant_name?.trim() === session.servantName);
+      return records.filter(
+        (r) => r.servant_name?.trim() === session.servantName && !isArchivedRecord(r)
+      );
     }
     return records;
   }, [records, session]);
 
-  // Top KPI Metrics computed from scoped records (respecting Admin servant dropdown if selected)
+  // Base records respecting Admin servant dropdown if selected
   const metricBaseRecords = useMemo(() => {
     if (session?.role === 'admin' && servantFilter !== 'all') {
       return scopedRecords.filter((r) => r.servant_name?.trim() === servantFilter);
@@ -194,44 +206,83 @@ export default function App() {
     return scopedRecords;
   }, [scopedRecords, session, servantFilter]);
 
+  const activeMetricBaseRecords = useMemo(
+    () => metricBaseRecords.filter((r) => !isArchivedRecord(r)),
+    [metricBaseRecords]
+  );
+
+  const archivedMetricBaseRecords = useMemo(
+    () => metricBaseRecords.filter(isArchivedRecord),
+    [metricBaseRecords]
+  );
+
+  const pendingArchiveRecords = useMemo(
+    () => records.filter((r) => r.archive_status === 'pending_archive'),
+    [records]
+  );
+
   const topStats = useMemo(() => {
     return {
-      total: metricBaseRecords.length,
-      missing: metricBaseRecords.filter(isMissingInfo).length,
-      absent2to3: metricBaseRecords.filter(isAbsentTwoToThreeWeeks).length,
-      visitRequired: metricBaseRecords.filter((r) => r.visit_required === 'نعم').length,
-      dueFollowUps: metricBaseRecords.filter(isFollowUpDue).length,
-      prayerRequests: metricBaseRecords.filter((r) => Boolean(r.prayer_request?.trim())).length,
+      total: activeMetricBaseRecords.length,
+      missing: activeMetricBaseRecords.filter(isMissingInfo).length,
+      absent2to3: activeMetricBaseRecords.filter(isAbsentTwoToThreeWeeks).length,
+      visitRequired: activeMetricBaseRecords.filter((r) => r.visit_required === 'نعم').length,
+      dueFollowUps: activeMetricBaseRecords.filter(isFollowUpDue).length,
+      neglected14d: activeMetricBaseRecords.filter((r) => isNeglectedYouth(r, 14)).length,
+      birthdayWeek: activeMetricBaseRecords.filter((r) =>
+        Boolean(getBirthdayInfo(r.birth_date)?.isThisWeek)
+      ).length,
+      prayerRequests: activeMetricBaseRecords.filter((r) => Boolean(r.prayer_request?.trim())).length,
+      archivedCount: archivedMetricBaseRecords.length,
     };
-  }, [metricBaseRecords]);
+  }, [activeMetricBaseRecords, archivedMetricBaseRecords]);
 
-  // Apply filter pills, servant dropdown, and search
+  // Apply filter pills, servant dropdown, search, and priority sorting
   const filteredRecords = useMemo(() => {
     const q = normalizeDigits(searchQuery).trim().toLowerCase();
+    const isViewingArchive = activeFilter === 'archived' && session?.role === 'admin';
+    const sourceRecords = isViewingArchive ? archivedMetricBaseRecords : activeMetricBaseRecords;
 
-    return metricBaseRecords
+    return sourceRecords
       .filter((r) => {
-        if (activeFilter === 'latest_batch' && !r.is_latest_batch) return false;
-        if (activeFilter === 'due_followup' && !isFollowUpDue(r)) return false;
-        if (activeFilter === 'absent_2_3' && !isAbsentTwoToThreeWeeks(r)) return false;
-        if (activeFilter === 'missing_info' && !isMissingInfo(r)) return false;
-        if (activeFilter === 'visit_required' && r.visit_required !== 'نعم') return false;
-        if (activeFilter === 'has_prayer' && !r.prayer_request?.trim()) return false;
+        if (!isViewingArchive) {
+          if (activeFilter === 'latest_batch' && !r.is_latest_batch) return false;
+          if (activeFilter === 'due_followup' && !isFollowUpDue(r)) return false;
+          if (activeFilter === 'neglected_14d' && !isNeglectedYouth(r, 14)) return false;
+          if (activeFilter === 'birthday_week' && !getBirthdayInfo(r.birth_date)?.isThisWeek) {
+            return false;
+          }
+          if (activeFilter === 'absent_2_3' && !isAbsentTwoToThreeWeeks(r)) return false;
+          if (activeFilter === 'missing_info' && !isMissingInfo(r)) return false;
+          if (activeFilter === 'visit_required' && r.visit_required !== 'نعم') return false;
+          if (activeFilter === 'has_prayer' && !r.prayer_request?.trim()) return false;
+        }
 
         if (q) {
           const hayName = (r.youth_name || '').toLowerCase();
           const hayCode = normalizeDigits(r.youth_code).toLowerCase();
           const hayPhone = normalizeDigits(r.phone).replace(/\D/g, '');
+          const hayReason = (r.archive_reason || '').toLowerCase();
           const qDigits = q.replace(/\D/g, '');
           const matchName = hayName.includes(q);
           const matchCode = hayCode.includes(q);
           const matchPhone = qDigits.length >= 3 && hayPhone.includes(qDigits);
-          if (!matchName && !matchCode && !matchPhone) return false;
+          const matchReason = isViewingArchive && hayReason.includes(q);
+          if (!matchName && !matchCode && !matchPhone && !matchReason) return false;
         }
         return true;
       })
-      .sort((a, b) => b.consecutive_absent - a.consecutive_absent);
-  }, [metricBaseRecords, activeFilter, searchQuery]);
+      .sort((a, b) => {
+        if (isViewingArchive) {
+          return (b.archived_at || b.updated_at || '').localeCompare(
+            a.archived_at || a.updated_at || ''
+          );
+        }
+        return (
+          getPriorityRank(b) - getPriorityRank(a) || b.consecutive_absent - a.consecutive_absent
+        );
+      });
+  }, [activeMetricBaseRecords, archivedMetricBaseRecords, activeFilter, searchQuery, session]);
 
   const handleSaveRecord = async (
     updated: YouthRecord,
@@ -251,6 +302,105 @@ export default function App() {
       showToast(err instanceof Error ? err.message : 'تعذر حفظ التحديث.');
     } finally {
       setSavingRecord(false);
+    }
+  };
+
+  const handleApproveArchive = async (record: YouthRecord) => {
+    setBusyArchiveCode(record.youth_code);
+    try {
+      const nowIso = new Date().toISOString();
+      const today = nowIso.slice(0, 10);
+      const updated: YouthRecord = {
+        ...record,
+        archive_status: 'archived',
+        archived_at: today,
+        call_history: [
+          {
+            date: nowIso,
+            eventDate: today,
+            servant: 'أمين الخدمة',
+            type: 'note',
+            note: `تمت الموافقة على نقل الشاب للأرشيف${record.archive_reason ? ` — السبب: ${record.archive_reason}` : ''}`,
+          },
+          ...(record.call_history || []),
+        ],
+        updated_at: nowIso,
+      };
+      const saved = await dataService.updateRecord(updated);
+      setRecords((prev) => prev.map((r) => (r.youth_code === saved.youth_code ? saved : r)));
+      showToast(`تمت الموافقة ونقل ${saved.youth_name} إلى الأرشيف.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر أرشفة الشاب.');
+    } finally {
+      setBusyArchiveCode(null);
+    }
+  };
+
+  const handleRejectArchive = async (record: YouthRecord) => {
+    setBusyArchiveCode(record.youth_code);
+    try {
+      const nowIso = new Date().toISOString();
+      const today = nowIso.slice(0, 10);
+      const updated: YouthRecord = {
+        ...record,
+        archive_status: 'active',
+        archive_reason: '',
+        archive_requested_by: '',
+        archive_requested_at: '',
+        archived_at: '',
+        call_history: [
+          {
+            date: nowIso,
+            eventDate: today,
+            servant: 'أمين الخدمة',
+            type: 'note',
+            note: 'تم رفض طلب الأرشفة وإبقاء الشاب في قائمة المتابعة النشطة',
+          },
+          ...(record.call_history || []),
+        ],
+        updated_at: nowIso,
+      };
+      const saved = await dataService.updateRecord(updated);
+      setRecords((prev) => prev.map((r) => (r.youth_code === saved.youth_code ? saved : r)));
+      showToast(`تم رفض طلب أرشفة ${saved.youth_name} وإبقائه في القائمة.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر تحديث الطلب.');
+    } finally {
+      setBusyArchiveCode(null);
+    }
+  };
+
+  const handleRestoreArchived = async (record: YouthRecord) => {
+    setBusyArchiveCode(record.youth_code);
+    try {
+      const nowIso = new Date().toISOString();
+      const today = nowIso.slice(0, 10);
+      const updated: YouthRecord = {
+        ...record,
+        archive_status: 'active',
+        archive_reason: '',
+        archive_requested_by: '',
+        archive_requested_at: '',
+        archived_at: '',
+        call_history: [
+          {
+            date: nowIso,
+            eventDate: today,
+            servant: 'أمين الخدمة',
+            type: 'note',
+            note: 'تمت استعادة الشاب من الأرشيف إلى قائمة المتابعة النشطة',
+          },
+          ...(record.call_history || []),
+        ],
+        updated_at: nowIso,
+      };
+      const saved = await dataService.updateRecord(updated);
+      setRecords((prev) => prev.map((r) => (r.youth_code === saved.youth_code ? saved : r)));
+      showToast(`تمت استعادة ${saved.youth_name} إلى قائمة المتابعة بنجاح.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر استعادة الشاب من الأرشيف.');
+    } finally {
+      setBusyArchiveCode(null);
     }
   };
 
@@ -649,6 +799,79 @@ export default function App() {
                 )}
               </div>
 
+              {/* Pending Archive Requests Approval Banner (Admin only) */}
+              {isAdmin && pendingArchiveRecords.length > 0 && (
+                <section
+                  aria-label="طلبات أرشفة بانتظار الموافقة"
+                  className="rounded-2xl border border-amber-300 bg-amber-50/90 p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-amber-950">
+                      <Archive className="w-4 h-4 text-amber-700 shrink-0" />
+                      <h2 className="text-sm font-extrabold">
+                        طلبات نقل للأرشيف بانتظار موافقتك ({pendingArchiveRecords.length})
+                      </h2>
+                    </div>
+                    <span className="text-[11px] font-semibold text-amber-800">
+                      الموافقة تخفي الشاب من قائمة الخادم وتحتفظ به في الأرشيف
+                    </span>
+                  </div>
+
+                  <div className="space-y-2">
+                    {pendingArchiveRecords.map((req) => {
+                      const isBusy = busyArchiveCode === req.youth_code;
+                      return (
+                        <div
+                          key={req.youth_code}
+                          className="rounded-xl bg-white border border-amber-200/90 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingTab('details');
+                                  setEditingRecord(req);
+                                }}
+                                className="text-sm font-bold text-blue-950 hover:underline cursor-pointer"
+                              >
+                                {req.youth_name}
+                              </button>
+                              <span className="text-xs text-slate-500">
+                                · الخادم: <strong className="text-slate-700">{req.archive_requested_by || req.servant_name}</strong>
+                              </span>
+                            </div>
+                            <p className="text-xs text-amber-900">
+                              <span className="font-bold">السبب:</span> {req.archive_reason || 'غير محدد'}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleApproveArchive(req)}
+                              className="min-h-[40px] px-3.5 rounded-xl bg-rose-700 text-white text-xs font-bold hover:bg-rose-800 disabled:opacity-60 transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5 shrink-0" />
+                              <span>{isBusy ? 'جاري...' : 'موافقة وأرشفة'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleRejectArchive(req)}
+                              className="min-h-[40px] px-3.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
+                            >
+                              رفض
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
               {/* Top 4 Stats Cards */}
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" aria-label="إحصائيات الافتقاد">
                 <button
@@ -782,14 +1005,33 @@ export default function App() {
                   aria-label="فلاتر الافتقاد السريعة"
                   className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
                 >
-                  {FILTER_OPTIONS.map((f) => {
+                  {FILTER_OPTIONS.filter((f) => !f.adminOnly || isAdmin).map((f) => {
                     const active = activeFilter === f.key;
                     const countBadge =
                       f.key === 'due_followup' && topStats.dueFollowUps > 0
                         ? topStats.dueFollowUps
+                        : f.key === 'neglected_14d' && topStats.neglected14d > 0
+                        ? topStats.neglected14d
+                        : f.key === 'birthday_week' && topStats.birthdayWeek > 0
+                        ? topStats.birthdayWeek
                         : f.key === 'has_prayer' && topStats.prayerRequests > 0
                         ? topStats.prayerRequests
+                        : f.key === 'archived' && topStats.archivedCount > 0
+                        ? topStats.archivedCount
                         : null;
+
+                    const badgeStyle = active
+                      ? 'bg-white/20 text-white'
+                      : f.key === 'due_followup'
+                      ? 'bg-amber-100 text-amber-800'
+                      : f.key === 'neglected_14d'
+                      ? 'bg-rose-100 text-rose-800'
+                      : f.key === 'birthday_week'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : f.key === 'archived'
+                      ? 'bg-slate-200 text-slate-700'
+                      : 'bg-indigo-100 text-indigo-800';
+
                     return (
                       <button
                         key={f.key}
@@ -797,20 +1039,16 @@ export default function App() {
                         onClick={() => setActiveFilter(f.key)}
                         className={`min-h-[40px] px-4 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer ${
                           active
-                            ? 'bg-blue-900 text-white'
+                            ? f.key === 'archived'
+                              ? 'bg-slate-800 text-white'
+                              : 'bg-blue-900 text-white'
                             : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                         }`}
                       >
                         <span>{f.label}</span>
                         {countBadge !== null && (
                           <span
-                            className={`text-[11px] font-extrabold tabular-nums px-1.5 py-0.5 rounded-md ${
-                              active
-                                ? 'bg-white/20 text-white'
-                                : f.key === 'due_followup'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-indigo-100 text-indigo-800'
-                            }`}
+                            className={`text-[11px] font-extrabold tabular-nums px-1.5 py-0.5 rounded-md ${badgeStyle}`}
                           >
                             {countBadge}
                           </span>
@@ -853,8 +1091,17 @@ export default function App() {
               {/* Results Count & Youth Cards Grid */}
               <div className="flex items-center justify-between text-xs text-slate-500">
                 <span className="tabular-nums">
-                  عرض <strong className="text-slate-800">{filteredRecords.length}</strong> من أصل{' '}
-                  <strong className="text-slate-800">{metricBaseRecords.length}</strong> شاب
+                  {activeFilter === 'archived' ? (
+                    <>
+                      عرض <strong className="text-slate-800">{filteredRecords.length}</strong> من أصل{' '}
+                      <strong className="text-slate-800">{archivedMetricBaseRecords.length}</strong> شاب في الأرشيف
+                    </>
+                  ) : (
+                    <>
+                      عرض <strong className="text-slate-800">{filteredRecords.length}</strong> من أصل{' '}
+                      <strong className="text-slate-800">{activeMetricBaseRecords.length}</strong> شاب نشط
+                    </>
+                  )}
                 </span>
                 {(activeFilter !== 'all' || searchQuery || servantFilter !== 'all') && (
                   <button
@@ -874,9 +1121,15 @@ export default function App() {
               {filteredRecords.length === 0 ? (
                 <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
                   <ClipboardList className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-                  <p className="text-base font-bold text-slate-800">لا توجد سجلات مطابقة للفلتر الحالي</p>
+                  <p className="text-base font-bold text-slate-800">
+                    {activeFilter === 'archived'
+                      ? 'الأرشيف فارغ حالياً'
+                      : 'لا توجد سجلات مطابقة للفلتر الحالي'}
+                  </p>
                   <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                    جرّب مسح كلمة البحث أو اختيار فلتر &laquo;الكل&raquo; لعرض جميع الشباب.
+                    {activeFilter === 'archived'
+                      ? 'أي شاب تتم الموافقة على أرشفته سيظهر هنا ويمكنك استعادته في أي وقت.'
+                      : 'جرّب مسح كلمة البحث أو اختيار فلتر «الكل» لعرض جميع الشباب.'}
                   </p>
                 </div>
               ) : (
@@ -895,6 +1148,7 @@ export default function App() {
                         setEditingTab('timeline');
                         setEditingRecord(rec);
                       }}
+                      onRestoreArchived={isAdmin ? handleRestoreArchived : undefined}
                       onContactSaved={(name) =>
                         showToast(`تم تنزيل جهة اتصال ${name} — اضغط «فتح» لحفظها في جهات الاتصال.`)
                       }

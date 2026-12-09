@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Archive,
+  ArchiveRestore,
+  Cake,
   Calendar,
   CalendarCheck,
   Check,
@@ -7,6 +10,7 @@ import {
   ChevronDown,
   ClipboardEdit,
   FileText,
+  Flag,
   Heart,
   History,
   Home,
@@ -21,12 +25,14 @@ import {
 } from 'lucide-react';
 import {
   ABSENCE_REASON_CHIPS,
+  ARCHIVE_REASON_CHIPS,
   EMIRATE_CHIPS,
   IN_OUT_UAE_OPTIONS,
   RESIDENCY_OPTIONS,
   YES_NO_OPTIONS,
   type CallHistoryEntry,
   type FollowUpType,
+  type YouthPriority,
   type YouthRecord,
 } from '../types/visitation';
 import { addDaysToToday, formatArabicDateTime, formatPhoneDisplay } from '../utils/helpers';
@@ -166,8 +172,15 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
   const [visitMapUrl, setVisitMapUrl] = useState('');
   const [nextFollowUpDate, setNextFollowUpDate] = useState('');
   const [prayerRequest, setPrayerRequest] = useState('');
+  const [priority, setPriority] = useState<YouthPriority>('normal');
+  const [birthDate, setBirthDate] = useState('');
   const [notes, setNotes] = useState('');
   const [quickSaveNote, setQuickSaveNote] = useState('');
+
+  // Archive request / action state
+  const [showArchiveForm, setShowArchiveForm] = useState(false);
+  const [archiveReasonDraft, setArchiveReasonDraft] = useState('');
+  const [archiveError, setArchiveError] = useState('');
 
   // Follow-up & Attendance composer state
   const [followUpType, setFollowUpType] = useState<FollowUpType>('call');
@@ -192,8 +205,13 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
     setVisitMapUrl(record.visit_map_url || '');
     setNextFollowUpDate(record.next_followup_date || '');
     setPrayerRequest(record.prayer_request || '');
+    setPriority(record.priority || 'normal');
+    setBirthDate(record.birth_date || '');
     setNotes(record.notes || '');
     setQuickSaveNote('');
+    setShowArchiveForm(false);
+    setArchiveReasonDraft(record.archive_reason || '');
+    setArchiveError('');
     setFollowUpType('call');
     setEventDate(new Date().toISOString().slice(0, 10));
     setFollowUpText('');
@@ -289,6 +307,8 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
       visit_map_url: visitMapUrl.trim(),
       next_followup_date: nextFollowUpDate.trim(),
       prayer_request: prayerRequest.trim(),
+      priority,
+      birth_date: birthDate.trim(),
       notes: notes.trim(),
       call_history: [newLogEntry, ...historyList],
       updated_at: new Date().toISOString(),
@@ -300,6 +320,154 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
     });
     setQuickSaveNote('');
     setActiveTab('timeline');
+  };
+
+  const handleRequestArchive = async () => {
+    const cleanReason = archiveReasonDraft.trim();
+    if (!cleanReason) {
+      setArchiveError('يرجى اختيار أو كتابة سبب نقل الشاب للأرشيف.');
+      return;
+    }
+    setArchiveError('');
+    const nowIso = new Date().toISOString();
+    const today = nowIso.slice(0, 10);
+
+    if (isAdmin) {
+      const updatedRecord: YouthRecord = {
+        ...record,
+        archive_status: 'archived',
+        archive_reason: cleanReason,
+        archive_requested_by: actorName,
+        archive_requested_at: today,
+        archived_at: today,
+        call_history: [
+          {
+            date: nowIso,
+            eventDate: today,
+            servant: actorName,
+            type: 'update',
+            note: `نقل الشاب للأرشيف مباشرة — السبب: ${cleanReason}`,
+          },
+          ...historyList,
+        ],
+        updated_at: nowIso,
+      };
+      await onSave(updatedRecord, {
+        keepOpen: false,
+        toastMessage: `تم نقل ${record.youth_name} إلى الأرشيف بنجاح.`,
+      });
+    } else {
+      const updatedRecord: YouthRecord = {
+        ...record,
+        archive_status: 'pending_archive',
+        archive_reason: cleanReason,
+        archive_requested_by: actorName,
+        archive_requested_at: today,
+        call_history: [
+          {
+            date: nowIso,
+            eventDate: today,
+            servant: actorName,
+            type: 'update',
+            note: `طلب نقل للأرشيف (بانتظار موافقة أمين الخدمة) — السبب: ${cleanReason}`,
+          },
+          ...historyList,
+        ],
+        updated_at: nowIso,
+      };
+      await onSave(updatedRecord, {
+        keepOpen: true,
+        toastMessage: `تم إرسال طلب أرشفة ${record.youth_name} لأمين الخدمة للموافقة.`,
+      });
+      setShowArchiveForm(false);
+    }
+  };
+
+  const handleApproveArchive = async () => {
+    const nowIso = new Date().toISOString();
+    const today = nowIso.slice(0, 10);
+    const reasonText = record.archive_reason || archiveReasonDraft.trim() || 'موافقة أمين الخدمة';
+    const updatedRecord: YouthRecord = {
+      ...record,
+      archive_status: 'archived',
+      archive_reason: reasonText,
+      archived_at: today,
+      call_history: [
+        {
+          date: nowIso,
+          eventDate: today,
+          servant: actorName,
+          type: 'update',
+          note: `تمت الموافقة على نقل الشاب للأرشيف — السبب: ${reasonText}`,
+        },
+        ...historyList,
+      ],
+      updated_at: nowIso,
+    };
+    await onSave(updatedRecord, {
+      keepOpen: false,
+      toastMessage: `تمت الموافقة ونقل ${record.youth_name} إلى الأرشيف.`,
+    });
+  };
+
+  const handleCancelOrRejectArchive = async () => {
+    const nowIso = new Date().toISOString();
+    const today = nowIso.slice(0, 10);
+    const updatedRecord: YouthRecord = {
+      ...record,
+      archive_status: 'active',
+      archive_reason: '',
+      archive_requested_by: '',
+      archive_requested_at: '',
+      archived_at: '',
+      call_history: [
+        {
+          date: nowIso,
+          eventDate: today,
+          servant: actorName,
+          type: 'update',
+          note: isAdmin
+            ? 'تم رفض طلب الأرشفة وإبقاء الشاب في القائمة النشطة'
+            : 'تم إلغاء طلب نقل الشاب للأرشيف',
+        },
+        ...historyList,
+      ],
+      updated_at: nowIso,
+    };
+    await onSave(updatedRecord, {
+      keepOpen: true,
+      toastMessage: isAdmin
+        ? `تم رفض طلب الأرشفة وإبقاء ${record.youth_name} نشطاً.`
+        : `تم إلغاء طلب أرشفة ${record.youth_name}.`,
+    });
+  };
+
+  const handleRestoreFromArchive = async () => {
+    const nowIso = new Date().toISOString();
+    const today = nowIso.slice(0, 10);
+    const updatedRecord: YouthRecord = {
+      ...record,
+      archive_status: 'active',
+      archive_reason: '',
+      archive_requested_by: '',
+      archive_requested_at: '',
+      archived_at: '',
+      call_history: [
+        {
+          date: nowIso,
+          eventDate: today,
+          servant: actorName,
+          type: 'update',
+          note: 'تم استرجاع الشاب من الأرشيف إلى قائمة المتابعة النشطة',
+        },
+        ...historyList,
+      ],
+      updated_at: nowIso,
+    };
+    await onSave(updatedRecord, {
+      keepOpen: false,
+      toastMessage: `تم استرجاع ${record.youth_name} إلى قائمة المتابعة النشطة.`,
+    });
   };
 
   const handleMarkVisitCompleted = async () => {
@@ -801,7 +969,69 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                 )}
               </div>
 
-              {/* 7. Prayer Request */}
+              {/* 7. Priority Level & Birth Date */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <p className="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1.5">
+                    <Flag className="w-3.5 h-3.5 text-rose-600" />
+                    <span>مستوى أولوية المتابعة</span>
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      {
+                        key: 'normal' as YouthPriority,
+                        label: 'عادي',
+                        activeClass: 'border-blue-900 bg-blue-900 text-white',
+                      },
+                      {
+                        key: 'attention' as YouthPriority,
+                        label: 'اهتمام خاص',
+                        activeClass: 'border-amber-600 bg-amber-600 text-white',
+                      },
+                      {
+                        key: 'urgent' as YouthPriority,
+                        label: 'عاجل',
+                        activeClass: 'border-rose-700 bg-rose-700 text-white',
+                      },
+                    ].map((opt) => {
+                      const active = priority === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => setPriority(opt.key)}
+                          className={`min-h-[42px] px-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                            active
+                              ? opt.activeClass
+                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="youth-birth-date"
+                    className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-2"
+                  >
+                    <Cake className="w-3.5 h-3.5 text-amber-600" />
+                    <span>تاريخ الميلاد (لتذكير أعياد الميلاد)</span>
+                  </label>
+                  <input
+                    id="youth-birth-date"
+                    type="date"
+                    value={birthDate}
+                    onChange={(e) => setBirthDate(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl border border-slate-300 px-3 text-sm font-code text-slate-900 focus:border-blue-900 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* 8. Prayer Request */}
               <div>
                 <label
                   htmlFor="youth-prayer-request"
@@ -820,7 +1050,7 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                 />
               </div>
 
-              {/* 8. Permanent Notes & Summary Log */}
+              {/* 9. Permanent Notes & Summary Log */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="youth-notes" className="block text-xs font-bold text-slate-700 mb-1.5">
@@ -848,6 +1078,147 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                     className="w-full rounded-xl border border-slate-300 p-3 text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
                   />
                 </div>
+              </div>
+
+              {/* 10. Archive Workflow (Servant Request -> Admin Approval -> Restore Anytime) */}
+              <div className="pt-3 border-t border-slate-200">
+                {record.archive_status === 'archived' ? (
+                  <div className="rounded-2xl border border-slate-300 bg-slate-100/80 p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                          <Archive className="w-4 h-4 text-slate-600" />
+                          <span>هذا الشاب موجود حالياً في الأرشيف</span>
+                        </p>
+                        {record.archive_reason && (
+                          <p className="text-xs text-slate-600 mt-1">
+                            السبب: <strong>{record.archive_reason}</strong>
+                          </p>
+                        )}
+                      </div>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void handleRestoreFromArchive()}
+                          className="min-h-[38px] px-3.5 rounded-xl bg-blue-900 text-white text-xs font-bold hover:bg-blue-800 flex items-center gap-1.5 shrink-0 cursor-pointer"
+                        >
+                          <ArchiveRestore className="w-3.5 h-3.5" />
+                          <span>استرجاع للقائمة</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : record.archive_status === 'pending_archive' ? (
+                  <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-4 space-y-3">
+                    <div>
+                      <p className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                        <Archive className="w-4 h-4 text-amber-700" />
+                        <span>طلب نقل للأرشيف قيد مراجعة أمين الخدمة</span>
+                      </p>
+                      <p className="text-xs text-amber-900 mt-1">
+                        السبب: <strong>{record.archive_reason || 'غير محدد'}</strong>
+                        {record.archive_requested_by ? ` · بواسطة: ${record.archive_requested_by}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void handleApproveArchive()}
+                          className="min-h-[38px] px-4 rounded-xl bg-amber-700 text-white text-xs font-bold hover:bg-amber-800 flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>موافقة ونقل للأرشيف</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void handleCancelOrRejectArchive()}
+                        className="min-h-[38px] px-3.5 rounded-xl border border-amber-300 bg-white text-amber-950 text-xs font-bold hover:bg-amber-100/50 cursor-pointer"
+                      >
+                        {isAdmin ? 'رفض الطلب وإبقاؤه نشطاً' : 'إلغاء طلب الأرشفة'}
+                      </button>
+                    </div>
+                  </div>
+                ) : !showArchiveForm ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowArchiveForm(true);
+                      setArchiveError('');
+                    }}
+                    className="w-full min-h-[42px] rounded-xl border border-dashed border-slate-300 text-slate-600 hover:border-rose-300 hover:text-rose-700 hover:bg-rose-50/40 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Archive className="w-4 h-4" />
+                    <span>
+                      {isAdmin
+                        ? 'نقل الشاب للأرشيف (مع إمكانية الاسترجاع لاحقاً)'
+                        : 'طلب نقل الشاب للأرشيف (بعد موافقة أمين الخدمة)'}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="rounded-2xl border border-rose-200 bg-rose-50/40 p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-rose-950 flex items-center gap-1.5">
+                        <Archive className="w-4 h-4 text-rose-700" />
+                        <span>
+                          {isAdmin ? 'نقل الشاب للأرشيف مباشرة' : 'طلب نقل الشاب للأرشيف'}
+                        </span>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setShowArchiveForm(false)}
+                        className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+                      >
+                        إلغاء
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {ARCHIVE_REASON_CHIPS.map((chip) => {
+                        const active = archiveReasonDraft === chip;
+                        return (
+                          <button
+                            key={chip}
+                            type="button"
+                            onClick={() => setArchiveReasonDraft(chip)}
+                            className={`min-h-[34px] px-2.5 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer ${
+                              active
+                                ? 'border-rose-700 bg-rose-700 text-white'
+                                : 'border-rose-200 bg-white text-slate-700 hover:bg-rose-50'
+                            }`}
+                          >
+                            {chip}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <input
+                      type="text"
+                      value={archiveReasonDraft}
+                      onChange={(e) => setArchiveReasonDraft(e.target.value)}
+                      placeholder="اكتب سبب الأرشفة بالتفصيل (مطلوب)..."
+                      className="w-full min-h-[42px] rounded-xl border border-rose-200 bg-white px-3 text-xs sm:text-sm text-slate-900 focus:border-rose-700 focus:outline-none"
+                    />
+
+                    {archiveError && <p className="text-xs font-semibold text-rose-700">{archiveError}</p>}
+
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleRequestArchive()}
+                      className="w-full min-h-[42px] rounded-xl bg-rose-700 text-white text-xs sm:text-sm font-bold hover:bg-rose-800 disabled:opacity-60 transition-colors cursor-pointer"
+                    >
+                      {isAdmin
+                        ? 'تأكيد نقل الشاب للأرشيف'
+                        : 'إرسال طلب الأرشفة لأمين الخدمة'}
+                    </button>
+                  </div>
+                )}
               </div>
             </form>
 

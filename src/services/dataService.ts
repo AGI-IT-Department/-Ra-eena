@@ -30,6 +30,13 @@ interface EmbeddedYouthMeta {
   visit_date?: string;
   visit_companion?: string;
   visit_map_url?: string;
+  priority?: 'normal' | 'attention' | 'urgent';
+  birth_date?: string;
+  archive_status?: 'active' | 'pending_archive' | 'archived';
+  archive_reason?: string;
+  archive_requested_by?: string;
+  archive_requested_at?: string;
+  archived_at?: string;
 }
 
 function isValidHttpUrl(value: string | undefined): value is string {
@@ -113,6 +120,30 @@ function sanitizeRecord(raw: Partial<YouthRecord>): YouthRecord {
     visit_date: String(raw.visit_date ?? embeddedMeta.visit_date ?? ''),
     visit_companion: String(raw.visit_companion ?? embeddedMeta.visit_companion ?? ''),
     visit_map_url: String(raw.visit_map_url ?? embeddedMeta.visit_map_url ?? ''),
+    priority:
+      raw.priority === 'urgent' || raw.priority === 'attention' || raw.priority === 'normal'
+        ? raw.priority
+        : embeddedMeta.priority === 'urgent' || embeddedMeta.priority === 'attention'
+        ? embeddedMeta.priority
+        : 'normal',
+    birth_date: String(raw.birth_date ?? embeddedMeta.birth_date ?? ''),
+    archive_status:
+      raw.archive_status === 'archived' ||
+      raw.archive_status === 'pending_archive' ||
+      raw.archive_status === 'active'
+        ? raw.archive_status
+        : embeddedMeta.archive_status === 'archived' ||
+          embeddedMeta.archive_status === 'pending_archive'
+        ? embeddedMeta.archive_status
+        : 'active',
+    archive_reason: String(raw.archive_reason ?? embeddedMeta.archive_reason ?? ''),
+    archive_requested_by: String(
+      raw.archive_requested_by ?? embeddedMeta.archive_requested_by ?? ''
+    ),
+    archive_requested_at: String(
+      raw.archive_requested_at ?? embeddedMeta.archive_requested_at ?? ''
+    ),
+    archived_at: String(raw.archived_at ?? embeddedMeta.archived_at ?? ''),
   };
 }
 
@@ -128,7 +159,14 @@ function serializeForSupabase(record: YouthRecord): Record<string, unknown> {
       clean.prayer_request ||
       clean.visit_date ||
       clean.visit_companion ||
-      clean.visit_map_url
+      clean.visit_map_url ||
+      (clean.priority && clean.priority !== 'normal') ||
+      clean.birth_date ||
+      (clean.archive_status && clean.archive_status !== 'active') ||
+      clean.archive_reason ||
+      clean.archive_requested_by ||
+      clean.archive_requested_at ||
+      clean.archived_at
   );
 
   if (hasMeta) {
@@ -139,6 +177,13 @@ function serializeForSupabase(record: YouthRecord): Record<string, unknown> {
       visit_date: clean.visit_date || '',
       visit_companion: clean.visit_companion || '',
       visit_map_url: clean.visit_map_url || '',
+      priority: clean.priority || 'normal',
+      birth_date: clean.birth_date || '',
+      archive_status: clean.archive_status || 'active',
+      archive_reason: clean.archive_reason || '',
+      archive_requested_by: clean.archive_requested_by || '',
+      archive_requested_at: clean.archive_requested_at || '',
+      archived_at: clean.archived_at || '',
     });
   }
 

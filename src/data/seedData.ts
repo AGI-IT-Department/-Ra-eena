@@ -1,11 +1,20 @@
 import type { YouthRecord } from '../types/visitation';
 
+function sampleBirthdayOffset(daysFromToday: number, birthYear: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysFromToday);
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${birthYear}-${m}-${day}`;
+}
+
 export const SAMPLE_YOUTH_RECORDS: YouthRecord[] = [
   {
     week_label: 'الأسبوع 14',
     servant_name: 'مينا سامي',
     youth_code: '1001',
     youth_name: 'أندرو هاني فؤاد',
+    birth_date: sampleBirthdayOffset(0, 1998),
     phone: '+971504128831',
     last_attendance: '2026-03-20',
     reference_date: '2026-04-03',
@@ -52,6 +61,7 @@ export const SAMPLE_YOUTH_RECORDS: YouthRecord[] = [
     visit_companion: 'مارك جورج',
     prayer_request: 'صلاة من أجل الشفاء العاجل وتمام العافية.',
     next_followup_date: '2026-04-04',
+    priority: 'urgent',
     notes: 'يمر بوعكة صحية بسيطة ويفضل نرتب زيارة منزلية مساء السبت.',
     is_latest_batch: true,
     call_history: [
@@ -136,6 +146,10 @@ export const SAMPLE_YOUTH_RECORDS: YouthRecord[] = [
     another_church: 'لا',
     residency_status: 'إقامة',
     visit_required: 'لا',
+    archive_status: 'pending_archive',
+    archive_reason: 'سفر نهائي خارج الدولة',
+    archive_requested_by: 'مارك جورج',
+    archive_requested_at: '2026-04-03',
     notes: 'راجع الإمارات يوم 20 أبريل بإذن الله.',
     is_latest_batch: true,
     call_history: [
@@ -165,6 +179,8 @@ export const SAMPLE_YOUTH_RECORDS: YouthRecord[] = [
     another_church: '',
     residency_status: 'زيارة',
     visit_required: 'نعم',
+    priority: 'attention',
+    birth_date: sampleBirthdayOffset(3, 2000),
     prayer_request: 'صلاة من أجل تدبير فرصة عمل مناسبة واستقراره في الإمارات.',
     next_followup_date: '2026-04-03',
     notes: 'وصل جديد للإمارات ويبحث عن عمل ومحتاج دعم وافتقاد.',

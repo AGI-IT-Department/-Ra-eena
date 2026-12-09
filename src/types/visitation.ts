@@ -15,6 +15,9 @@ export interface CustomWhatsAppTemplate {
   body: string; // Supports {الاسم} placeholder for youth's first name
 }
 
+export type YouthPriority = 'normal' | 'attention' | 'urgent';
+export type ArchiveStatus = 'active' | 'pending_archive' | 'archived';
+
 export interface YouthRecord {
   week_label: string;
   servant_name: string;
@@ -43,6 +46,13 @@ export interface YouthRecord {
   visit_date?: string;
   visit_companion?: string;
   visit_map_url?: string;
+  priority?: YouthPriority;
+  birth_date?: string; // YYYY-MM-DD
+  archive_status?: ArchiveStatus;
+  archive_reason?: string;
+  archive_requested_by?: string;
+  archive_requested_at?: string;
+  archived_at?: string;
 }
 
 export interface AppSettings {
@@ -60,14 +70,25 @@ export interface AuthSession {
 
 export type FilterKey =
   | 'all'
-  | 'latest_batch'
   | 'due_followup'
+  | 'neglected_14d'
+  | 'birthday_week'
+  | 'latest_batch'
   | 'absent_2_3'
   | 'missing_info'
   | 'visit_required'
-  | 'has_prayer';
+  | 'has_prayer'
+  | 'archived';
 
 export type AdminTab = 'followup' | 'servants' | 'import_export' | 'analytics' | 'settings';
+
+export const ARCHIVE_REASON_CHIPS = [
+  'سفر نهائي خارج الدولة',
+  'انتقل لكنيسة أخرى بانتظام',
+  'الرقم مغلق / خاطئ ولا يوجد تواصل',
+  'طلب عدم المتابعة',
+  'أخرى',
+] as const;
 
 export interface ImportSummary {
   added: number;

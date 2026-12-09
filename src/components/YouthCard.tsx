@@ -1,9 +1,13 @@
 import React from 'react';
 import {
   AlertCircle,
+  Archive,
+  ArchiveRestore,
+  Cake,
   Calendar,
   ClipboardEdit,
   ContactRound,
+  Flag,
   Heart,
   History,
   Home,
@@ -13,9 +17,12 @@ import {
 } from 'lucide-react';
 import type { YouthRecord } from '../types/visitation';
 import {
+  buildBirthdayWhatsAppMessage,
+  buildPersonalWhatsAppUrl,
   downloadYouthVCard,
   formatArabicDateTime,
   formatPhoneDisplay,
+  getBirthdayInfo,
   isFollowUpDue,
   isMissingInfo,
   normalizeUAEPhone,
@@ -28,6 +35,7 @@ interface YouthCardProps {
   onOpenQuickUpdate: (record: YouthRecord) => void;
   onOpenFollowUpLog: (record: YouthRecord) => void;
   onContactSaved: (name: string) => void;
+  onRestoreArchived?: (record: YouthRecord) => void;
 }
 
 export const YouthCard: React.FC<YouthCardProps> = ({
@@ -37,12 +45,20 @@ export const YouthCard: React.FC<YouthCardProps> = ({
   onOpenQuickUpdate,
   onOpenFollowUpLog,
   onContactSaved,
+  onRestoreArchived,
 }) => {
   const missing = isMissingInfo(record);
   const needsVisit = record.visit_required === 'نعم';
   const followUpDue = isFollowUpDue(record);
+  const isArchived = record.archive_status === 'archived';
+  const isPendingArchive = record.archive_status === 'pending_archive';
+  const birthdayInfo = getBirthdayInfo(record.birth_date);
   const normalizedPhone = normalizeUAEPhone(record.phone);
   const telHref = normalizedPhone ? `tel:${normalizedPhone}` : undefined;
+  const birthdayWaUrl =
+    birthdayInfo?.isThisWeek && normalizedPhone
+      ? buildPersonalWhatsAppUrl(record.phone, buildBirthdayWhatsAppMessage(record))
+      : '';
   const latestCall = record.call_history?.[0];
 
   const absenceTone =
@@ -52,13 +68,23 @@ export const YouthCard: React.FC<YouthCardProps> = ({
       ? 'text-amber-700'
       : 'text-emerald-700';
 
+  const cardBorderAccent = isArchived
+    ? 'border-slate-300 bg-slate-50/70'
+    : record.priority === 'urgent'
+    ? 'border-slate-200/90 border-r-4 border-r-rose-600 bg-white'
+    : record.priority === 'attention'
+    ? 'border-slate-200/90 border-r-4 border-r-amber-500 bg-white'
+    : 'border-slate-200/90 bg-white';
+
   const handleSaveVCard = () => {
     downloadYouthVCard(record);
     onContactSaved(record.youth_name);
   };
 
   return (
-    <article className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 flex flex-col justify-between transition-colors hover:border-slate-300">
+    <article
+      className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between transition-colors hover:border-slate-300 ${cardBorderAccent}`}
+    >
       <div>
         {/* Card Header */}
         <div className="flex items-start justify-between gap-3">
@@ -80,7 +106,7 @@ export const YouthCard: React.FC<YouthCardProps> = ({
                   <span>{record.week_label}</span>
                 </>
               )}
-              {record.is_latest_batch && (
+              {record.is_latest_batch && !isArchived && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="text-blue-900 font-semibold">أحدث استيراد</span>
@@ -111,50 +137,114 @@ export const YouthCard: React.FC<YouthCardProps> = ({
           </span>
         </div>
 
-        {/* Contextual Action Alerts (Explicit Text + Icon) */}
-        {(needsVisit || missing || record.next_followup_date) && (
-          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 mt-2.5 text-xs font-semibold">
-            {record.next_followup_date && (
-              <span
-                className={`inline-flex items-center gap-1 tabular-nums ${
-                  followUpDue ? 'text-rose-700' : 'text-blue-900'
-                }`}
-              >
-                <Calendar className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {followUpDue ? 'مستحق التواصل:' : 'متابعة قادمة:'} {record.next_followup_date}
-                </span>
+        {/* Archive Reason Banner (when archived or pending approval) */}
+        {(isArchived || isPendingArchive) && (
+          <div
+            className={`mt-2.5 rounded-xl px-3 py-2 text-xs flex items-start gap-2 ${
+              isArchived
+                ? 'bg-slate-200/70 text-slate-800'
+                : 'bg-amber-50 border border-amber-200/80 text-amber-950'
+            }`}
+          >
+            <Archive className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <p className="font-bold">
+                {isArchived ? 'مؤرشف (مخفي من قائمة الخادم)' : 'طلب أرشفة قيد مراجعة أمين الخدمة'}
+              </p>
+              {record.archive_reason && (
+                <p className="text-[11px] mt-0.5 opacity-90">السبب: {record.archive_reason}</p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Weekly Birthday Celebration Strip with One-Tap Greeting */}
+        {!isArchived && birthdayInfo?.isThisWeek && (
+          <div className="mt-2.5 rounded-xl bg-amber-50 border border-amber-200/90 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-bold text-amber-950 min-w-0">
+              <Cake className="w-4 h-4 text-amber-600 shrink-0" />
+              <span className="truncate">
+                {birthdayInfo.isToday
+                  ? `عيد ميلاده اليوم! (${birthdayInfo.displayLabel})`
+                  : birthdayInfo.daysUntil === 1
+                  ? `عيد ميلاده غداً (${birthdayInfo.displayLabel})`
+                  : `عيد ميلاده خلال ${birthdayInfo.daysUntil} أيام (${birthdayInfo.displayLabel})`}
               </span>
-            )}
-            {needsVisit && (
-              <span className="inline-flex items-center gap-1 text-rose-700">
-                <Home className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  زيارة مطلوبة
-                  {record.visit_date ? ` (${record.visit_date})` : ''}
-                  {record.visit_companion ? ` · مع ${record.visit_companion}` : ''}
-                </span>
-              </span>
-            )}
-            {record.visit_map_url && (
+            </span>
+            {birthdayWaUrl && (
               <a
-                href={record.visit_map_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-blue-900 underline hover:text-blue-700"
+                href={birthdayWaUrl}
+                target={birthdayWaUrl.startsWith('http') ? '_blank' : undefined}
+                rel={birthdayWaUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
+                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-700 transition-colors whitespace-nowrap shrink-0"
               >
-                <MapPin className="w-3.5 h-3.5 shrink-0" />
-                <span>الموقع</span>
+                معايدة واتساب
               </a>
-            )}
-            {missing && (
-              <span className="inline-flex items-center gap-1 text-amber-700">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>بيانات ناقصة</span>
-              </span>
             )}
           </div>
         )}
+
+        {/* Contextual Action Alerts (Explicit Text + Icon) */}
+        {!isArchived &&
+          (record.priority === 'urgent' ||
+            record.priority === 'attention' ||
+            needsVisit ||
+            missing ||
+            record.next_followup_date) && (
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 mt-2.5 text-xs font-semibold">
+              {record.priority === 'urgent' && (
+                <span className="inline-flex items-center gap-1 text-rose-700 font-bold">
+                  <Flag className="w-3.5 h-3.5 shrink-0" />
+                  <span>حالة عاجلة</span>
+                </span>
+              )}
+              {record.priority === 'attention' && (
+                <span className="inline-flex items-center gap-1 text-amber-700 font-bold">
+                  <Flag className="w-3.5 h-3.5 shrink-0" />
+                  <span>اهتمام خاص</span>
+                </span>
+              )}
+              {record.next_followup_date && (
+                <span
+                  className={`inline-flex items-center gap-1 tabular-nums ${
+                    followUpDue ? 'text-rose-700' : 'text-blue-900'
+                  }`}
+                >
+                  <Calendar className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {followUpDue ? 'مستحق التواصل:' : 'متابعة قادمة:'} {record.next_followup_date}
+                  </span>
+                </span>
+              )}
+              {needsVisit && (
+                <span className="inline-flex items-center gap-1 text-rose-700">
+                  <Home className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    زيارة مطلوبة
+                    {record.visit_date ? ` (${record.visit_date})` : ''}
+                    {record.visit_companion ? ` · مع ${record.visit_companion}` : ''}
+                  </span>
+                </span>
+              )}
+              {record.visit_map_url && (
+                <a
+                  href={record.visit_map_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-blue-900 underline hover:text-blue-700"
+                >
+                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                  <span>الموقع</span>
+                </a>
+              )}
+              {missing && (
+                <span className="inline-flex items-center gap-1 text-amber-700">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>بيانات ناقصة</span>
+                </span>
+              )}
+            </div>
+          )}
 
         {/* Qualitative Details Summary */}
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 mt-3.5 pt-3.5 border-t border-slate-100 text-xs">
@@ -227,55 +317,77 @@ export const YouthCard: React.FC<YouthCardProps> = ({
         </button>
       </div>
 
-      {/* One-Tap Mobile-First Action Bar (>= 44px touch targets) */}
-      <div className="grid grid-cols-4 gap-2 mt-4 pt-3.5 border-t border-slate-100">
-        <button
-          type="button"
-          onClick={() => onOpenWhatsApp(record)}
-          disabled={!normalizedPhone}
-          className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-emerald-50 text-emerald-800 hover:bg-emerald-100 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors cursor-pointer"
-          title="مراسلة عبر الواتساب العادي"
-        >
-          <MessageCircle className="w-4 h-4 shrink-0" />
-          <span className="whitespace-nowrap">واتساب</span>
-        </button>
-
-        {telHref ? (
-          <a
-            href={telHref}
-            className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors"
-            title="اتصال هاتفي مباشر"
+      {/* Footer Actions: Restore button for archived records (Admin) OR standard 4-action bar */}
+      {isArchived && isAdmin && onRestoreArchived ? (
+        <div className="grid grid-cols-2 gap-2 mt-4 pt-3.5 border-t border-slate-200/80">
+          <button
+            type="button"
+            onClick={() => onRestoreArchived(record)}
+            className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-blue-900 text-white hover:bg-blue-800 text-xs font-bold px-3 transition-colors cursor-pointer"
           >
-            <Phone className="w-4 h-4 shrink-0" />
-            <span className="whitespace-nowrap">اتصال</span>
-          </a>
-        ) : (
-          <span className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-400 text-[11px] sm:text-xs font-bold px-2 py-1.5 opacity-50">
-            <Phone className="w-4 h-4 shrink-0" />
-            <span className="whitespace-nowrap">اتصال</span>
-          </span>
-        )}
+            <ArchiveRestore className="w-4 h-4 shrink-0" />
+            <span>استرجاع للقائمة النشطة</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenQuickUpdate(record)}
+            className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-bold px-3 transition-colors cursor-pointer"
+          >
+            <ClipboardEdit className="w-4 h-4 shrink-0" />
+            <span>عرض الملف</span>
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-4 gap-2 mt-4 pt-3.5 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={() => onOpenWhatsApp(record)}
+            disabled={!normalizedPhone}
+            className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-emerald-50 text-emerald-800 hover:bg-emerald-100 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors cursor-pointer"
+            title="مراسلة عبر الواتساب العادي"
+          >
+            <MessageCircle className="w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">واتساب</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={handleSaveVCard}
-          className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors cursor-pointer"
-          title="حفظ في جهات اتصال الهاتف"
-        >
-          <ContactRound className="w-4 h-4 shrink-0" />
-          <span className="whitespace-nowrap">حفظ رقم</span>
-        </button>
+          {telHref ? (
+            <a
+              href={telHref}
+              className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors"
+              title="اتصال هاتفي مباشر"
+            >
+              <Phone className="w-4 h-4 shrink-0" />
+              <span className="whitespace-nowrap">اتصال</span>
+            </a>
+          ) : (
+            <span className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-400 text-[11px] sm:text-xs font-bold px-2 py-1.5 opacity-50">
+              <Phone className="w-4 h-4 shrink-0" />
+              <span className="whitespace-nowrap">اتصال</span>
+            </span>
+          )}
 
-        <button
-          type="button"
-          onClick={() => onOpenQuickUpdate(record)}
-          className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-blue-900 text-white hover:bg-blue-800 text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors cursor-pointer"
-          title="تحديث بيانات الشاب"
-        >
-          <ClipboardEdit className="w-4 h-4 shrink-0" />
-          <span className="whitespace-nowrap">تحديث</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={handleSaveVCard}
+            className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors cursor-pointer"
+            title="حفظ في جهات اتصال الهاتف"
+          >
+            <ContactRound className="w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">حفظ رقم</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenQuickUpdate(record)}
+            className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-blue-900 text-white hover:bg-blue-800 text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors cursor-pointer"
+            title="تحديث بيانات الشاب"
+          >
+            <ClipboardEdit className="w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">تحديث</span>
+          </button>
+        </div>
+      )}
     </article>
   );
 };
+

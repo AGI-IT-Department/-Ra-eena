@@ -15,6 +15,7 @@ import {
   buildPersonalWhatsAppUrl,
   buildServantListWhatsAppMessage,
   isAbsentTwoToThreeWeeks,
+  isArchivedRecord,
   isMissingInfo,
   normalizeDigits,
 } from '../utils/helpers';
@@ -70,6 +71,7 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
     });
 
     records.forEach((rec) => {
+      if (isArchivedRecord(rec)) return;
       const name = rec.servant_name?.trim() || 'غير معين';
       const arr = map.get(name) || [];
       arr.push(rec);

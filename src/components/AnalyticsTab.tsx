@@ -1,12 +1,25 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, FileText, MessageCircle, RotateCcw } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  FileText,
+  MessageCircle,
+  RotateCcw,
+} from 'lucide-react';
 import type { YouthRecord } from '../types/visitation';
 import { EMIRATE_CHIPS } from '../types/visitation';
 import {
   buildPersonalWhatsAppUrl,
+  buildServantReminderWhatsAppMessage,
   buildWeeklySummaryWhatsAppMessage,
+  formatArabicDateTime,
+  getLastContactTimestamp,
+  isArchivedRecord,
+  isContactedWithinDays,
   isFollowUpDue,
   isMissingInfo,
+  isNeglectedYouth,
 } from '../utils/helpers';
 
 interface AnalyticsTabProps {
@@ -23,20 +36,28 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
   }, [generatedReport]);
 
   const stats = useMemo(() => {
-    const total = records.length;
-    const completedCount = records.filter((r) => !isMissingInfo(r)).length;
+    const activeRecords = records.filter((r) => !isArchivedRecord(r));
+    const archivedCount = records.length - activeRecords.length;
+    const total = activeRecords.length;
+
+    const completedCount = activeRecords.filter((r) => !isMissingInfo(r)).length;
     const completionPct = total > 0 ? Math.round((completedCount / total) * 100) : 0;
 
-    const insideUae = records.filter((r) => r.in_or_out_uae === 'داخل الإمارات').length;
-    const outsideUae = records.filter((r) => r.in_or_out_uae === 'خارج الإمارات').length;
-    const totalCalls = records.reduce((acc, r) => acc + (r.call_history?.length || 0), 0);
-    const visitsNeeded = records.filter((r) => r.visit_required === 'نعم').length;
-    const dueFollowUps = records.filter(isFollowUpDue).length;
-    const prayerCount = records.filter((r) => Boolean(r.prayer_request?.trim())).length;
+    const contacted7dCount = activeRecords.filter((r) => isContactedWithinDays(r, 7)).length;
+    const weeklyVisitationPct = total > 0 ? Math.round((contacted7dCount / total) * 100) : 0;
+    const neglected14dCount = activeRecords.filter((r) => isNeglectedYouth(r, 14)).length;
+
+    const insideUae = activeRecords.filter((r) => r.in_or_out_uae === 'داخل الإمارات').length;
+    const outsideUae = activeRecords.filter((r) => r.in_or_out_uae === 'خارج الإمارات').length;
+    const visitsNeeded = activeRecords.filter((r) => r.visit_required === 'نعم').length;
+    const dueFollowUps = activeRecords.filter(isFollowUpDue).length;
+    const prayerCount = activeRecords.filter((r) => Boolean(r.prayer_request?.trim())).length;
+
+    const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
 
     // Absence reasons breakdown
     const reasonMap = new Map<string, number>();
-    records.forEach((r) => {
+    activeRecords.forEach((r) => {
       const key = r.absence_reason?.trim() || 'غير محدد';
       reasonMap.set(key, (reasonMap.get(key) || 0) + 1);
     });
@@ -46,7 +67,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
 
     // Emirate breakdown
     const emirateMap = new Map<string, number>();
-    records.forEach((r) => {
+    activeRecords.forEach((r) => {
       const area = r.emirate_area?.trim() || '';
       const matched = EMIRATE_CHIPS.find((e) => area.includes(e));
       const label = matched || (area ? 'أخرى / خارج الدولة' : 'غير محدد');
@@ -56,35 +77,86 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
       .map(([label, count]) => ({ label, count }))
       .sort((a, b) => b.count - a.count);
 
-    // Per-servant coverage
+    // Per-servant weekly visitation & engagement metrics
     const servantMap = new Map<
       string,
-      { name: string; total: number; completed: number; visits: number; calls: number }
+      {
+        name: string;
+        total: number;
+        completed: number;
+        contacted7d: number;
+        weeklyEntries: number;
+        neglected14d: number;
+        visits: number;
+        lastActivityMs: number | null;
+      }
     >();
-    records.forEach((r) => {
+
+    activeRecords.forEach((r) => {
       const name = r.servant_name?.trim() || 'غير معين';
-      const cur = servantMap.get(name) || { name, total: 0, completed: 0, visits: 0, calls: 0 };
+      const cur = servantMap.get(name) || {
+        name,
+        total: 0,
+        completed: 0,
+        contacted7d: 0,
+        weeklyEntries: 0,
+        neglected14d: 0,
+        visits: 0,
+        lastActivityMs: null,
+      };
       cur.total += 1;
       if (!isMissingInfo(r)) cur.completed += 1;
+      if (isContactedWithinDays(r, 7)) cur.contacted7d += 1;
+      if (isNeglectedYouth(r, 14)) cur.neglected14d += 1;
       if (r.visit_required === 'نعم') cur.visits += 1;
-      cur.calls += r.call_history?.length || 0;
+
+      (r.call_history || []).forEach((entry) => {
+        const ts = new Date(entry.eventDate || entry.date).getTime();
+        if (!Number.isNaN(ts)) {
+          if (ts >= sevenDaysAgoMs) {
+            cur.weeklyEntries += 1;
+          }
+          if (cur.lastActivityMs === null || ts > cur.lastActivityMs) {
+            cur.lastActivityMs = ts;
+          }
+        }
+      });
+
+      const lastTs = getLastContactTimestamp(r);
+      if (lastTs !== null && (cur.lastActivityMs === null || lastTs > cur.lastActivityMs)) {
+        cur.lastActivityMs = lastTs;
+      }
+
       servantMap.set(name, cur);
     });
-    const servants = Array.from(servantMap.values()).sort((a, b) => b.total - a.total);
+
+    const servants = Array.from(servantMap.values())
+      .map((s) => ({
+        ...s,
+        weeklyRatePct: s.total > 0 ? Math.round((s.contacted7d / s.total) * 100) : 0,
+        completionPct: s.total > 0 ? Math.round((s.completed / s.total) * 100) : 0,
+      }))
+      .sort((a, b) => b.weeklyRatePct - a.weeklyRatePct || b.weeklyEntries - a.weeklyEntries || b.total - a.total);
+
+    const inactiveServants = servants.filter((s) => s.total > 0 && s.weeklyEntries === 0);
 
     return {
       total,
+      archivedCount,
       completedCount,
       completionPct,
+      contacted7dCount,
+      weeklyVisitationPct,
+      neglected14dCount,
       insideUae,
       outsideUae,
-      totalCalls,
       visitsNeeded,
       dueFollowUps,
       prayerCount,
       reasons,
       emirates,
       servants,
+      inactiveServants,
     };
   }, [records]);
 
@@ -105,39 +177,45 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-slate-900">تحليلات ومتابعة الافتقاد</h2>
+        <h2 className="text-xl font-bold text-slate-900">تحليلات وتفاعل الخدام الأسبوعي</h2>
         <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-          نظرة شاملة على أسباب الغياب، التوزيع الجغرافي بالإمارات، والتقرير الأسبوعي الجاهز للمشاركة
+          نسبة الافتقاد الأسبوعي، تفاعل كل خادم خلال آخر 7 أيام، والتقرير الأسبوعي الجاهز للمشاركة
+          {stats.archivedCount > 0 ? ` (مع استبعاد ${stats.archivedCount} حالة مؤرشفة)` : ''}
         </p>
       </div>
 
       {/* Top KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-white rounded-2xl border border-blue-900/20 p-4">
+          <p className="text-xs text-slate-500">نسبة الافتقاد الأسبوعي</p>
+          <p className="text-2xl font-extrabold text-emerald-700 tabular-nums mt-1">
+            {stats.weeklyVisitationPct}%
+          </p>
+          <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+            تم التواصل مع {stats.contacted7dCount} من {stats.total} خلال 7 أيام
+          </p>
+        </div>
+
         <div className="bg-white rounded-2xl border border-slate-200/90 p-4">
           <p className="text-xs text-slate-500">نسبة اكتمال البيانات</p>
           <p className="text-2xl font-extrabold text-blue-950 tabular-nums mt-1">
             {stats.completionPct}%
           </p>
           <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
-            {stats.completedCount} من أصل {stats.total} شاب
+            {stats.completedCount} من أصل {stats.total} شاب · داخل: {stats.insideUae} / خارج: {stats.outsideUae}
           </p>
         </div>
+
         <div className="bg-white rounded-2xl border border-slate-200/90 p-4">
-          <p className="text-xs text-slate-500">داخل / خارج الإمارات</p>
-          <p className="text-2xl font-extrabold text-slate-900 tabular-nums mt-1">
-            {stats.insideUae} <span className="text-slate-300 font-normal">/</span> {stats.outsideUae}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">داخل الدولة مقابل خارجها</p>
-        </div>
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-4">
-          <p className="text-xs text-slate-500">إجمالي المتابعات المسجلة</p>
+          <p className="text-xs text-slate-500">لم يُسأل عنهم +14 يوم</p>
           <p className="text-2xl font-extrabold text-amber-700 tabular-nums mt-1">
-            {stats.totalCalls}
+            {stats.neglected14dCount}
           </p>
           <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
             مستحقة اليوم: {stats.dueFollowUps} · طلبات صلاة: {stats.prayerCount}
           </p>
         </div>
+
         <div className="bg-white rounded-2xl border border-slate-200/90 p-4">
           <p className="text-xs text-slate-500">زيارات منزلية مطلوبة</p>
           <p className="text-2xl font-extrabold text-rose-700 tabular-nums mt-1">
@@ -146,6 +224,131 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
           <p className="text-[11px] text-slate-500 mt-0.5">تحتاج تنسيق زيارة قريبة</p>
         </div>
       </div>
+
+      {/* Alert for Inactive Servants in Last 7 Days */}
+      {stats.inactiveServants.length > 0 && (
+        <section className="rounded-2xl border border-amber-300 bg-amber-50/75 p-4 space-y-3">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <h3 className="text-sm font-bold text-amber-950">
+                خدام لم يسجلوا أي متابعة خلال آخر 7 أيام ({stats.inactiveServants.length})
+              </h3>
+              <p className="text-xs text-amber-900/80 mt-0.5">
+                يمكنك إرسال تذكير محبة سريع لأي خادم مباشرة عبر الواتساب الشخصي
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {stats.inactiveServants.map((s) => {
+              const reminderUrl = buildPersonalWhatsAppUrl(
+                null,
+                buildServantReminderWhatsAppMessage(s.name, s.total, s.neglected14d)
+              );
+              return (
+                <a
+                  key={s.name}
+                  href={reminderUrl}
+                  target={reminderUrl.startsWith('http') ? '_blank' : undefined}
+                  rel={reminderUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
+                  className="min-h-[38px] px-3 rounded-xl bg-white border border-amber-300 text-xs font-bold text-amber-950 hover:bg-amber-100/70 transition-colors inline-flex items-center gap-1.5"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <span>
+                    تذكير {s.name} ({s.total} شاب)
+                  </span>
+                </a>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Servant Weekly Engagement & Visitation Table */}
+      <section className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              تفاعل الخدام ونسبة الافتقاد الأسبوعي (آخر 7 أيام)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              مرتبة حسب نسبة الافتقاد الأسبوعي لكل خادم مع تاريخ آخر متابعة مسجلة
+            </p>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-right text-xs sm:text-sm">
+            <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+              <tr>
+                <th className="py-3 px-4 font-semibold">الخادم</th>
+                <th className="py-3 px-4 font-semibold">الشباب</th>
+                <th className="py-3 px-4 font-semibold">افتقاد آخر 7 أيام</th>
+                <th className="py-3 px-4 font-semibold">متابعات الأسبوع</th>
+                <th className="py-3 px-4 font-semibold">بدون تواصل +14 يوم</th>
+                <th className="py-3 px-4 font-semibold">آخر نشاط</th>
+                <th className="py-3 px-4 font-semibold">تذكير</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {stats.servants.map((s) => {
+                const reminderUrl = buildPersonalWhatsAppUrl(
+                  null,
+                  buildServantReminderWhatsAppMessage(s.name, s.total, s.neglected14d)
+                );
+                const rateBarColor =
+                  s.weeklyRatePct >= 60
+                    ? 'bg-emerald-600'
+                    : s.weeklyRatePct >= 25
+                    ? 'bg-amber-500'
+                    : 'bg-rose-500';
+                return (
+                  <tr key={s.name} className="hover:bg-slate-50/70">
+                    <td className="py-3 px-4 font-bold text-slate-900 whitespace-nowrap">{s.name}</td>
+                    <td className="py-3 px-4 tabular-nums font-semibold text-slate-700">{s.total}</td>
+                    <td className="py-3 px-4 tabular-nums">
+                      <div className="flex items-center gap-2 min-w-[120px]">
+                        <div className="w-20 h-2 rounded-full bg-slate-100 overflow-hidden shrink-0">
+                          <div
+                            className={`h-full rounded-full ${rateBarColor}`}
+                            style={{ width: `${s.weeklyRatePct}%` }}
+                          />
+                        </div>
+                        <span className="font-bold text-slate-800">{s.weeklyRatePct}%</span>
+                        <span className="text-[11px] text-slate-400">
+                          ({s.contacted7d}/{s.total})
+                        </span>
+                      </div>
+                    </td>
+                    <td className="py-3 px-4 tabular-nums font-semibold text-blue-900">
+                      {s.weeklyEntries}
+                    </td>
+                    <td className="py-3 px-4 tabular-nums font-semibold text-amber-700">
+                      {s.neglected14d}
+                    </td>
+                    <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">
+                      {s.lastActivityMs
+                        ? formatArabicDateTime(new Date(s.lastActivityMs).toISOString())
+                        : 'لا يوجد نشاط'}
+                    </td>
+                    <td className="py-3 px-4">
+                      <a
+                        href={reminderUrl}
+                        target={reminderUrl.startsWith('http') ? '_blank' : undefined}
+                        rel={reminderUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-xs font-bold whitespace-nowrap"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>تذكير</span>
+                      </a>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       {/* Weekly Summary Report for WhatsApp */}
       <section className="bg-white rounded-2xl border border-blue-900/20 p-5 space-y-4">
@@ -159,7 +362,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
                 التقرير الأسبوعي الجاهز للمشاركة (واتساب)
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                ملخص تلقائي لمتابعات آخر 7 أيام والزيارات وطلبات الصلاة لإرساله لأبونا أو جروب الخدام
+                ملخص تلقائي لنسبة الافتقاد الأسبوعي والزيارات وطلبات الصلاة لإرساله لأبونا أو جروب الخدام
               </p>
             </div>
           </div>
@@ -267,51 +470,8 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
           </div>
         </section>
       </div>
-
-      {/* Servant Coverage Table */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200">
-          <h3 className="text-base font-bold text-slate-900">تقدم المتابعة حسب الخادم</h3>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-right text-xs sm:text-sm">
-            <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
-              <tr>
-                <th className="py-3 px-4 font-semibold">الخادم</th>
-                <th className="py-3 px-4 font-semibold">عدد الشباب</th>
-                <th className="py-3 px-4 font-semibold">نسبة اكتمال البيانات</th>
-                <th className="py-3 px-4 font-semibold">مطلوب زيارة</th>
-                <th className="py-3 px-4 font-semibold">سجلات التواصل</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {stats.servants.map((s) => {
-                const pct = s.total > 0 ? Math.round((s.completed / s.total) * 100) : 0;
-                return (
-                  <tr key={s.name} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-4 font-bold text-slate-900">{s.name}</td>
-                    <td className="py-3 px-4 tabular-nums font-semibold text-slate-700">{s.total}</td>
-                    <td className="py-3 px-4 tabular-nums">
-                      <div className="flex items-center gap-2">
-                        <div className="w-20 h-2 rounded-full bg-slate-100 overflow-hidden shrink-0">
-                          <div
-                            className="h-full rounded-full bg-blue-900"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                        <span className="font-semibold text-slate-700">{pct}%</span>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 tabular-nums font-semibold text-rose-700">{s.visits}</td>
-                    <td className="py-3 px-4 tabular-nums text-slate-700">{s.calls}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
     </div>
   );
 };
+
 

@@ -201,6 +201,7 @@ export function buildPrayerListWhatsAppMessage(records: YouthRecord[]): string {
 }
 
 export function buildWeeklySummaryWhatsAppMessage(records: YouthRecord[]): string {
+  const activeRecords = records.filter((r) => r.archive_status !== 'archived');
   const now = new Date();
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
   const dateLabel = new Intl.DateTimeFormat('ar-AE', {
@@ -213,7 +214,7 @@ export function buildWeeklySummaryWhatsAppMessage(records: YouthRecord[]): strin
   let weeklyAttendance = 0;
   const contactedYouthCodes = new Set<string>();
 
-  records.forEach((r) => {
+  activeRecords.forEach((r) => {
     (r.call_history || []).forEach((entry) => {
       const entryDate = new Date(entry.eventDate || entry.date);
       if (!Number.isNaN(entryDate.getTime()) && entryDate >= sevenDaysAgo) {
@@ -226,21 +227,23 @@ export function buildWeeklySummaryWhatsAppMessage(records: YouthRecord[]): strin
     });
   });
 
-  const total = records.length;
-  const completedCount = records.filter((r) => !isMissingInfo(r)).length;
+  const total = activeRecords.length;
+  const weeklyCoveragePct = total > 0 ? Math.round((contactedYouthCodes.size / total) * 100) : 0;
+  const completedCount = activeRecords.filter((r) => !isMissingInfo(r)).length;
   const completionPct = total > 0 ? Math.round((completedCount / total) * 100) : 0;
-  const visitsList = records.filter((r) => r.visit_required === 'نعم');
-  const prayersList = records.filter((r) => Boolean(r.prayer_request?.trim()));
-  const dueFollowUps = records.filter(isFollowUpDue).length;
+  const visitsList = activeRecords.filter((r) => r.visit_required === 'نعم');
+  const prayersList = activeRecords.filter((r) => Boolean(r.prayer_request?.trim()));
+  const dueFollowUps = activeRecords.filter(isFollowUpDue).length;
 
   const lines: string[] = [
     `📋 *الملخص الأسبوعي لخدمة الافتقاد — راعِينا*`,
     `🗓️ التاريخ: ${dateLabel}`,
     ``,
-    `• إجمالي الشباب المسجلين: *${total}*`,
-    `• نسبة اكتمال البيانات: *${completionPct}%*`,
-    `• عدد المتابعات خلال آخر 7 أيام: *${weeklyFollowUps}* متابعة لـ *${contactedYouthCodes.size}* شاب`,
+    `• إجمالي الشباب النشطين: *${total}*`,
+    `• نسبة الافتقاد الأسبوعي (آخر 7 أيام): *${weeklyCoveragePct}%* (${contactedYouthCodes.size} من ${total})`,
+    `• إجمالي المتابعات المسجلة هذا الأسبوع: *${weeklyFollowUps}* متابعة`,
     `• حالات حضور مسجلة هذا الأسبوع: *${weeklyAttendance}*`,
+    `• نسبة اكتمال البيانات: *${completionPct}%*`,
     `• متابعات مستحقة اليوم / متأخرة: *${dueFollowUps}*`,
     `• زيارات منزلية مطلوبة حالياً: *${visitsList.length}*`,
   ];
@@ -266,6 +269,27 @@ export function buildWeeklySummaryWhatsAppMessage(records: YouthRecord[]): strin
 
   lines.push('', `ربنا يبارك الخدمة ويعوّض تعب محبتكم 🤍`);
   return lines.join('\n');
+}
+
+export function buildBirthdayWhatsAppMessage(record: YouthRecord): string {
+  const firstName = getFirstName(record.youth_name);
+  return [
+    `كل سنة وأنت طيب وبألف خير يا ${firstName} 🎂🤍✨`,
+    `بنعيد عليك في يوم ميلادك وبنصلي ربنا يبارك عمرك وحياتك ويفرح قلبك دايمًا.`,
+    `عقبال سنين كتير سعيدة ومثمرة في نعمة ربنا، ومستنيين نفرح بيك في الاجتماع قريب 🙏`,
+  ].join('\n');
+}
+
+export function buildServantReminderWhatsAppMessage(
+  servantName: string,
+  totalYouth: number,
+  neglectedCount: number
+): string {
+  return [
+    `سلام ونعمة يا خادمنا الغالي ${servantName} 🤍`,
+    `تذكير محبة من خدمة راعِينا بمتابعة شبابك هذا الأسبوع (${totalYouth} شاب${neglectedCount > 0 ? `، منهم ${neglectedCount} لم يُسجَّل لهم تواصل منذ أكثر من أسبوعين` : ''}).`,
+    `ادخل على التطبيق وسجل متابعاتك السريعة عشان نطمن عليهم كلهم، ربنا يعوّض تعب محبتك 🙏`,
+  ].join('\n');
 }
 
 function escapeVCardValue(val: string): string {
@@ -349,6 +373,80 @@ export function isMissingInfo(record: YouthRecord): boolean {
 
 export function isAbsentTwoToThreeWeeks(record: YouthRecord): boolean {
   return record.consecutive_absent >= 2 && record.consecutive_absent <= 3;
+}
+
+export function isArchivedRecord(record: YouthRecord): boolean {
+  return record.archive_status === 'archived';
+}
+
+export function getPriorityRank(record: YouthRecord): number {
+  if (record.priority === 'urgent') return 2;
+  if (record.priority === 'attention') return 1;
+  return 0;
+}
+
+export function getLastContactTimestamp(record: YouthRecord): number | null {
+  let latest: number | null = null;
+  for (const entry of record.call_history || []) {
+    const t = new Date(entry.eventDate || entry.date).getTime();
+    if (!Number.isNaN(t) && (latest === null || t > latest)) {
+      latest = t;
+    }
+  }
+  return latest;
+}
+
+export function isContactedWithinDays(record: YouthRecord, days: number): boolean {
+  const latest = getLastContactTimestamp(record);
+  if (latest === null) return false;
+  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+  return latest >= cutoff;
+}
+
+export function isNeglectedYouth(record: YouthRecord, days = 14): boolean {
+  if (isArchivedRecord(record)) return false;
+  const latest = getLastContactTimestamp(record);
+  if (latest === null) return true;
+  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+  return latest < cutoff;
+}
+
+export interface BirthdayInfo {
+  isToday: boolean;
+  isThisWeek: boolean;
+  daysUntil: number;
+  displayLabel: string;
+}
+
+export function getBirthdayInfo(birthDate?: string): BirthdayInfo | null {
+  const raw = birthDate?.trim();
+  if (!raw) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (!match) return null;
+
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  if (month < 0 || month > 11 || day < 1 || day > 31) return null;
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let nextBday = new Date(today.getFullYear(), month, day);
+  if (nextBday.getTime() < today.getTime()) {
+    nextBday = new Date(today.getFullYear() + 1, month, day);
+  }
+
+  const diffDays = Math.round((nextBday.getTime() - today.getTime()) / (24 * 60 * 60 * 1000));
+  const displayLabel = new Intl.DateTimeFormat('ar-AE', {
+    day: 'numeric',
+    month: 'short',
+  }).format(nextBday);
+
+  return {
+    isToday: diffDays === 0,
+    isThisWeek: diffDays >= 0 && diffDays <= 7,
+    daysUntil: diffDays,
+    displayLabel,
+  };
 }
 
 export function formatArabicDateTime(iso: string): string {
