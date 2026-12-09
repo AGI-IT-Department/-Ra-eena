@@ -1,7 +1,18 @@
+export type FollowUpType = 'call' | 'whatsapp' | 'visit' | 'attendance' | 'update' | 'note';
+
 export interface CallHistoryEntry {
   date: string;
   servant: string;
   note: string;
+  type?: FollowUpType;
+  eventDate?: string;
+}
+
+export interface CustomWhatsAppTemplate {
+  id: string;
+  title: string;
+  subtitle: string;
+  body: string; // Supports {الاسم} placeholder for youth's first name
 }
 
 export interface YouthRecord {
@@ -26,11 +37,18 @@ export interface YouthRecord {
   is_latest_batch: boolean;
   call_history: CallHistoryEntry[];
   updated_at: string;
+  // Extended pastoral fields (synced transparently inside call_history JSONB metadata)
+  next_followup_date?: string;
+  prayer_request?: string;
+  visit_date?: string;
+  visit_companion?: string;
+  visit_map_url?: string;
 }
 
 export interface AppSettings {
   admin_pin: string;
   servant_pins: Record<string, string>;
+  whatsapp_templates: CustomWhatsAppTemplate[];
 }
 
 export type UserRole = 'admin' | 'servant';
@@ -43,9 +61,11 @@ export interface AuthSession {
 export type FilterKey =
   | 'all'
   | 'latest_batch'
+  | 'due_followup'
   | 'absent_2_3'
   | 'missing_info'
-  | 'visit_required';
+  | 'visit_required'
+  | 'has_prayer';
 
 export type AdminTab = 'followup' | 'servants' | 'import_export' | 'analytics' | 'settings';
 

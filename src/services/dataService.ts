@@ -1,7 +1,12 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { AppSettings, CallHistoryEntry, YouthRecord } from '../types/visitation';
+import type {
+  AppSettings,
+  CallHistoryEntry,
+  CustomWhatsAppTemplate,
+  YouthRecord,
+} from '../types/visitation';
 import { SAMPLE_YOUTH_RECORDS } from '../data/seedData';
-import { normalizeUAEPhone } from '../utils/helpers';
+import { DEFAULT_WHATSAPP_TEMPLATES, normalizeUAEPhone } from '../utils/helpers';
 
 const RAW_SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)
   ?.trim()
@@ -12,6 +17,20 @@ const RAW_SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY as string 
 
 const LOCAL_RECORDS_KEY = 'raeena_youth_visitation_v1';
 const LOCAL_SETTINGS_KEY = 'raeena_settings_v1';
+
+// Reserved keys used inside existing JSONB columns so new pastoral features sync immediately
+// with existing Supabase tables without requiring schema migrations.
+const META_ENTRY_MARKER = '__raeena_meta__';
+const TEMPLATES_SETTINGS_KEY = '__whatsapp_templates__';
+
+interface EmbeddedYouthMeta {
+  __raeena_meta__: true;
+  next_followup_date?: string;
+  prayer_request?: string;
+  visit_date?: string;
+  visit_companion?: string;
+  visit_map_url?: string;
+}
 
 function isValidHttpUrl(value: string | undefined): value is string {
   if (!value) return false;
@@ -47,9 +66,26 @@ export const isSupabaseConfigured = Boolean(supabaseClient);
 const DEFAULT_SETTINGS: AppSettings = {
   admin_pin: '1234',
   servant_pins: {},
+  whatsapp_templates: DEFAULT_WHATSAPP_TEMPLATES,
 };
 
+function isMetaEntry(item: unknown): item is EmbeddedYouthMeta {
+  return Boolean(item && typeof item === 'object' && META_ENTRY_MARKER in item);
+}
+
 function sanitizeRecord(raw: Partial<YouthRecord>): YouthRecord {
+  const rawHistory = Array.isArray(raw.call_history) ? raw.call_history : [];
+  let embeddedMeta: Partial<EmbeddedYouthMeta> = {};
+  const cleanHistory: CallHistoryEntry[] = [];
+
+  for (const item of rawHistory) {
+    if (isMetaEntry(item)) {
+      embeddedMeta = item;
+    } else if (item && typeof item === 'object') {
+      cleanHistory.push(item as CallHistoryEntry);
+    }
+  }
+
   return {
     week_label: String(raw.week_label ?? ''),
     servant_name: String(raw.servant_name ?? ''),
@@ -70,8 +106,110 @@ function sanitizeRecord(raw: Partial<YouthRecord>): YouthRecord {
     visit_required: String(raw.visit_required ?? ''),
     notes: String(raw.notes ?? ''),
     is_latest_batch: Boolean(raw.is_latest_batch ?? true),
-    call_history: Array.isArray(raw.call_history) ? (raw.call_history as CallHistoryEntry[]) : [],
+    call_history: cleanHistory,
     updated_at: String(raw.updated_at ?? new Date().toISOString()),
+    next_followup_date: String(raw.next_followup_date ?? embeddedMeta.next_followup_date ?? ''),
+    prayer_request: String(raw.prayer_request ?? embeddedMeta.prayer_request ?? ''),
+    visit_date: String(raw.visit_date ?? embeddedMeta.visit_date ?? ''),
+    visit_companion: String(raw.visit_companion ?? embeddedMeta.visit_companion ?? ''),
+    visit_map_url: String(raw.visit_map_url ?? embeddedMeta.visit_map_url ?? ''),
+  };
+}
+
+/**
+ * Serializes a YouthRecord strictly to the 21 existing Supabase columns,
+ * packing extended pastoral metadata cleanly inside call_history JSONB.
+ */
+function serializeForSupabase(record: YouthRecord): Record<string, unknown> {
+  const clean = sanitizeRecord(record);
+  const historyWithMeta: Array<CallHistoryEntry | EmbeddedYouthMeta> = [...clean.call_history];
+  const hasMeta = Boolean(
+    clean.next_followup_date ||
+      clean.prayer_request ||
+      clean.visit_date ||
+      clean.visit_companion ||
+      clean.visit_map_url
+  );
+
+  if (hasMeta) {
+    historyWithMeta.push({
+      __raeena_meta__: true,
+      next_followup_date: clean.next_followup_date || '',
+      prayer_request: clean.prayer_request || '',
+      visit_date: clean.visit_date || '',
+      visit_companion: clean.visit_companion || '',
+      visit_map_url: clean.visit_map_url || '',
+    });
+  }
+
+  return {
+    week_label: clean.week_label,
+    servant_name: clean.servant_name,
+    youth_code: clean.youth_code,
+    youth_name: clean.youth_name,
+    phone: clean.phone,
+    last_attendance: clean.last_attendance,
+    reference_date: clean.reference_date,
+    total_weeks_2026: clean.total_weeks_2026,
+    attended_count: clean.attended_count,
+    consecutive_absent: clean.consecutive_absent,
+    total_absent_2026: clean.total_absent_2026,
+    in_or_out_uae: clean.in_or_out_uae,
+    emirate_area: clean.emirate_area,
+    absence_reason: clean.absence_reason,
+    another_church: clean.another_church,
+    residency_status: clean.residency_status,
+    visit_required: clean.visit_required,
+    notes: clean.notes,
+    is_latest_batch: clean.is_latest_batch,
+    call_history: historyWithMeta,
+    updated_at: clean.updated_at,
+  };
+}
+
+function unpackSettings(raw: {
+  admin_pin?: unknown;
+  servant_pins?: unknown;
+  whatsapp_templates?: unknown;
+}): AppSettings {
+  const adminPin =
+    typeof raw.admin_pin === 'string' && raw.admin_pin.trim() ? raw.admin_pin.trim() : '1234';
+
+  const rawPinsObj =
+    raw.servant_pins && typeof raw.servant_pins === 'object'
+      ? (raw.servant_pins as Record<string, unknown>)
+      : {};
+
+  const cleanPins: Record<string, string> = {};
+  let templates: CustomWhatsAppTemplate[] = DEFAULT_WHATSAPP_TEMPLATES;
+
+  Object.entries(rawPinsObj).forEach(([key, val]) => {
+    if (key === TEMPLATES_SETTINGS_KEY) {
+      if (Array.isArray(val) && val.length > 0) {
+        templates = val as CustomWhatsAppTemplate[];
+      } else if (typeof val === 'string') {
+        try {
+          const parsed = JSON.parse(val);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            templates = parsed as CustomWhatsAppTemplate[];
+          }
+        } catch {
+          // Keep defaults
+        }
+      }
+    } else if (typeof val === 'string') {
+      cleanPins[key] = val;
+    }
+  });
+
+  if (Array.isArray(raw.whatsapp_templates) && raw.whatsapp_templates.length > 0) {
+    templates = raw.whatsapp_templates as CustomWhatsAppTemplate[];
+  }
+
+  return {
+    admin_pin: adminPin,
+    servant_pins: cleanPins,
+    whatsapp_templates: templates,
   };
 }
 
@@ -102,12 +240,7 @@ function readLocalSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(LOCAL_SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
-    const parsed = JSON.parse(raw);
-    return {
-      admin_pin: typeof parsed.admin_pin === 'string' && parsed.admin_pin ? parsed.admin_pin : '1234',
-      servant_pins:
-        parsed.servant_pins && typeof parsed.servant_pins === 'object' ? parsed.servant_pins : {},
-    };
+    return unpackSettings(JSON.parse(raw));
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -151,7 +284,7 @@ export const dataService = {
     if (supabaseClient) {
       const { error } = await supabaseClient
         .from('youth_visitation')
-        .upsert(clean, { onConflict: 'youth_code' });
+        .upsert(serializeForSupabase(clean), { onConflict: 'youth_code' });
 
       if (error) {
         throw new Error(`فشل حفظ التحديث في Supabase: ${error.message}`);
@@ -184,10 +317,9 @@ export const dataService = {
         }
       }
 
-      // Upsert in chunks of 200 to stay well within payload limits
       const chunkSize = 200;
       for (let i = 0; i < upsertedRows.length; i += chunkSize) {
-        const chunk = upsertedRows.slice(i, i + chunkSize).map(sanitizeRecord);
+        const chunk = upsertedRows.slice(i, i + chunkSize).map(serializeForSupabase);
         const { error } = await supabaseClient
           .from('youth_visitation')
           .upsert(chunk, { onConflict: 'youth_code' });
@@ -214,27 +346,38 @@ export const dataService = {
           .maybeSingle();
 
         if (!error && data) {
-          return {
-            admin_pin: data.admin_pin || '1234',
-            servant_pins: (data.servant_pins as Record<string, string>) || {},
-          };
+          return unpackSettings(data);
         }
       } catch {
-        // Fallback gracefully if raeena_settings table isn't created yet
+        // Fallback gracefully
       }
     }
     return readLocalSettings();
   },
 
   async saveSettings(settings: AppSettings): Promise<AppSettings> {
-    writeLocalSettings(settings);
+    const cleanSettings: AppSettings = {
+      admin_pin: settings.admin_pin || '1234',
+      servant_pins: { ...settings.servant_pins },
+      whatsapp_templates:
+        settings.whatsapp_templates && settings.whatsapp_templates.length > 0
+          ? settings.whatsapp_templates
+          : DEFAULT_WHATSAPP_TEMPLATES,
+    };
+
+    writeLocalSettings(cleanSettings);
+
     if (supabaseClient) {
       try {
+        const packedPins: Record<string, unknown> = {
+          ...cleanSettings.servant_pins,
+          [TEMPLATES_SETTINGS_KEY]: cleanSettings.whatsapp_templates,
+        };
         await supabaseClient.from('raeena_settings').upsert(
           {
             id: 'default',
-            admin_pin: settings.admin_pin,
-            servant_pins: settings.servant_pins,
+            admin_pin: cleanSettings.admin_pin,
+            servant_pins: packedPins,
             updated_at: new Date().toISOString(),
           },
           { onConflict: 'id' }
@@ -243,7 +386,7 @@ export const dataService = {
         // Silently keep local copy if optional settings table doesn't exist
       }
     }
-    return settings;
+    return cleanSettings;
   },
 
   async renameServant(oldName: string, newName: string): Promise<void> {

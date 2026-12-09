@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowLeftRight,
   Check,
   KeyRound,
   MessageCircle,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { AppSettings, YouthRecord } from '../types/visitation';
 import {
+  buildPersonalWhatsAppUrl,
   buildServantListWhatsAppMessage,
   isAbsentTwoToThreeWeeks,
   isMissingInfo,
@@ -20,9 +22,11 @@ import {
 interface ServantsTabProps {
   records: YouthRecord[];
   settings: AppSettings;
+  allServants: string[];
   onUpdateServantPin: (servantName: string, newPin: string) => Promise<void>;
   onAddServant: (servantName: string, pin: string) => Promise<void>;
   onRemoveServant: (servantName: string) => Promise<void>;
+  onTransferServantYouth: (fromServant: string, toServant: string) => Promise<void>;
   onOpenAddYouthForServant: (servantName: string) => void;
   onSelectServantFilter: (servantName: string) => void;
 }
@@ -30,15 +34,22 @@ interface ServantsTabProps {
 export const ServantsTab: React.FC<ServantsTabProps> = ({
   records,
   settings,
+  allServants,
   onUpdateServantPin,
   onAddServant,
   onRemoveServant,
+  onTransferServantYouth,
   onOpenAddYouthForServant,
   onSelectServantFilter,
 }) => {
   const [search, setSearch] = useState('');
   const [editingPins, setEditingPins] = useState<Record<string, string>>({});
   const [savedServant, setSavedServant] = useState<string | null>(null);
+
+  // Bulk transfer state
+  const [transferSource, setTransferSource] = useState<string | null>(null);
+  const [transferTarget, setTransferTarget] = useState('');
+  const [transferring, setTransferring] = useState(false);
 
   // Manual Add Servant Form State
   const [showAddForm, setShowAddForm] = useState(false);
@@ -123,13 +134,26 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
     }
   };
 
+  const handleConfirmTransfer = async (fromName: string) => {
+    const target = transferTarget.trim();
+    if (!target || target === fromName) return;
+    setTransferring(true);
+    try {
+      await onTransferServantYouth(fromName, target);
+      setTransferSource(null);
+      setTransferTarget('');
+    } finally {
+      setTransferring(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-slate-900">إدارة الخدام وإرسال القوائم</h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            إضافة خدام جدد يدوياً، تخصيص الأرقام السرية، وإرسال قوائم الافتقاد عبر واتساب
+            إضافة خدام جدد، نقل الشباب بين الخدام، تخصيص الأرقام السرية، وإرسال القوائم عبر الواتساب الشخصي
           </p>
         </div>
 
@@ -235,8 +259,22 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
               editingPins[servant.name] !== undefined
                 ? editingPins[servant.name]
                 : settings.servant_pins[servant.name] || '0000';
-            const waText = buildServantListWhatsAppMessage(servant.name, servant.records);
-            const waUrl = `https://wa.me/?text=${encodeURIComponent(waText)}`;
+
+            const loginCredentialsText = [
+              `سلام ونعمة يا خادمنا الغالي ${servant.name} 🤍`,
+              `بيانات دخولك على تطبيق راعِينا | Ra'eena:`,
+              `• الرابط: ${typeof window !== 'undefined' ? window.location.origin : ''}`,
+              `• اسم الخادم: ${servant.name}`,
+              `• الرقم السري: ${currentPin}`,
+              `يمكنك تعديل اسمك أو رقمك السري بسهولة بعد الدخول.`,
+            ].join('\n');
+            const loginWaUrl = buildPersonalWhatsAppUrl(null, loginCredentialsText);
+
+            const listWaText = buildServantListWhatsAppMessage(servant.name, servant.records);
+            const listWaUrl = buildPersonalWhatsAppUrl(null, listWaText);
+
+            const otherServants = allServants.filter((s) => s !== servant.name);
+            const isTransferOpen = transferSource === servant.name;
 
             return (
               <div
@@ -308,7 +346,7 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                   </div>
                 </div>
 
-                {/* Servant PIN & WhatsApp Send List Actions */}
+                {/* Servant PIN, Bulk Transfer & WhatsApp Actions */}
                 <div className="pt-3.5 border-t border-slate-100 space-y-3">
                   <div className="flex items-center gap-2">
                     <div className="relative flex-1">
@@ -344,18 +382,9 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <a
-                      href={`https://wa.me/?text=${encodeURIComponent(
-                        [
-                          `سلام ونعمة يا خادمنا الغالي ${servant.name} 🤍`,
-                          `بيانات دخولك على تطبيق راعِينا | Ra'eena:`,
-                          `• الرابط: ${typeof window !== 'undefined' ? window.location.origin : ''}`,
-                          `• اسم الخادم: ${servant.name}`,
-                          `• الرقم السري: ${currentPin}`,
-                          `يمكنك تعديل اسمك أو رقمك السري بسهولة بعد الدخول.`,
-                        ].join('\n')
-                      )}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      href={loginWaUrl}
+                      target={loginWaUrl.startsWith('http') ? '_blank' : undefined}
+                      rel={loginWaUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
                       className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border border-blue-900/20 bg-blue-900/5 text-blue-950 text-xs font-bold hover:bg-blue-900/10 transition-colors px-3"
                     >
                       <KeyRound className="w-4 h-4 shrink-0" />
@@ -364,9 +393,9 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
 
                     {servant.total > 0 ? (
                       <a
-                        href={waUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        href={listWaUrl}
+                        target={listWaUrl.startsWith('http') ? '_blank' : undefined}
+                        rel={listWaUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
                         className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition-colors px-3"
                       >
                         <MessageCircle className="w-4 h-4 shrink-0" />
@@ -383,6 +412,64 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                       </button>
                     )}
                   </div>
+
+                  {/* Bulk Transfer All Youth from this Servant */}
+                  {servant.total > 0 && otherServants.length > 0 && (
+                    <div className="pt-1">
+                      {!isTransferOpen ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTransferSource(servant.name);
+                            setTransferTarget(otherServants[0] || '');
+                          }}
+                          className="w-full min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 text-slate-600 hover:text-blue-900 hover:border-blue-900/30 hover:bg-slate-50 text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                          <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                          <span>نقل كل شباب الخادم ({servant.total}) لخادم آخر</span>
+                        </button>
+                      ) : (
+                        <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-3 space-y-2.5">
+                          <p className="text-xs font-bold text-amber-950">
+                            نقل جميع شباب «{servant.name}» ({servant.total} شاب) إلى:
+                          </p>
+                          <select
+                            value={transferTarget}
+                            onChange={(e) => setTransferTarget(e.target.value)}
+                            aria-label="اختيار الخادم البديل"
+                            className="w-full min-h-[42px] rounded-xl border border-amber-300 bg-white px-3 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none"
+                          >
+                            {otherServants.map((sName) => (
+                              <option key={sName} value={sName}>
+                                {sName}
+                              </option>
+                            ))}
+                          </select>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={transferring || !transferTarget}
+                              onClick={() => void handleConfirmTransfer(servant.name)}
+                              className="flex-1 min-h-[40px] rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 disabled:opacity-60 transition-colors cursor-pointer"
+                            >
+                              {transferring ? 'جاري النقل...' : 'تأكيد النقل الآن'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={transferring}
+                              onClick={() => {
+                                setTransferSource(null);
+                                setTransferTarget('');
+                              }}
+                              className="min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            >
+                              إلغاء
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -392,3 +479,4 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
     </div>
   );
 };
+

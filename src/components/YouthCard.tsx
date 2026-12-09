@@ -1,18 +1,24 @@
 import React from 'react';
 import {
   AlertCircle,
+  Calendar,
   ClipboardEdit,
   ContactRound,
+  Heart,
   History,
   Home,
+  MapPin,
   MessageCircle,
   Phone,
 } from 'lucide-react';
 import type { YouthRecord } from '../types/visitation';
 import {
+  buildAndroidAddContactIntentUrl,
   downloadYouthVCard,
   formatArabicDateTime,
   formatPhoneDisplay,
+  isAndroidDevice,
+  isFollowUpDue,
   isMissingInfo,
   normalizeUAEPhone,
 } from '../utils/helpers';
@@ -22,6 +28,7 @@ interface YouthCardProps {
   isAdmin: boolean;
   onOpenWhatsApp: (record: YouthRecord) => void;
   onOpenQuickUpdate: (record: YouthRecord) => void;
+  onOpenFollowUpLog: (record: YouthRecord) => void;
   onContactSaved: (name: string) => void;
 }
 
@@ -30,10 +37,12 @@ export const YouthCard: React.FC<YouthCardProps> = ({
   isAdmin,
   onOpenWhatsApp,
   onOpenQuickUpdate,
+  onOpenFollowUpLog,
   onContactSaved,
 }) => {
   const missing = isMissingInfo(record);
   const needsVisit = record.visit_required === 'نعم';
+  const followUpDue = isFollowUpDue(record);
   const normalizedPhone = normalizeUAEPhone(record.phone);
   const telHref = normalizedPhone ? `tel:${normalizedPhone}` : undefined;
   const latestCall = record.call_history?.[0];
@@ -45,6 +54,9 @@ export const YouthCard: React.FC<YouthCardProps> = ({
       ? 'text-amber-700'
       : 'text-emerald-700';
 
+  const isAndroid = isAndroidDevice();
+  const androidContactHref = isAndroid ? buildAndroidAddContactIntentUrl(record) : undefined;
+
   const handleSaveVCard = () => {
     downloadYouthVCard(record);
     onContactSaved(record.youth_name);
@@ -53,7 +65,7 @@ export const YouthCard: React.FC<YouthCardProps> = ({
   return (
     <article className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 flex flex-col justify-between transition-colors hover:border-slate-300">
       <div>
-        {/* Card Header: Direct Name + Unboxed Typographic Metadata */}
+        {/* Card Header */}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className="text-base sm:text-lg font-bold text-slate-900 leading-snug truncate">
@@ -104,19 +116,46 @@ export const YouthCard: React.FC<YouthCardProps> = ({
           </span>
         </div>
 
-        {/* Alert Indicators (Explicit Text + Icon, No Pill Sandwiches) */}
-        {(needsVisit || missing) && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-2.5 text-xs font-semibold">
+        {/* Contextual Action Alerts (Explicit Text + Icon) */}
+        {(needsVisit || missing || record.next_followup_date) && (
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 mt-2.5 text-xs font-semibold">
+            {record.next_followup_date && (
+              <span
+                className={`inline-flex items-center gap-1 tabular-nums ${
+                  followUpDue ? 'text-rose-700' : 'text-blue-900'
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {followUpDue ? 'مستحق التواصل:' : 'متابعة قادمة:'} {record.next_followup_date}
+                </span>
+              </span>
+            )}
             {needsVisit && (
               <span className="inline-flex items-center gap-1 text-rose-700">
                 <Home className="w-3.5 h-3.5 shrink-0" />
-                <span>زيارة منزلية مطلوبة</span>
+                <span>
+                  زيارة مطلوبة
+                  {record.visit_date ? ` (${record.visit_date})` : ''}
+                  {record.visit_companion ? ` · مع ${record.visit_companion}` : ''}
+                </span>
               </span>
+            )}
+            {record.visit_map_url && (
+              <a
+                href={record.visit_map_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-blue-900 underline hover:text-blue-700"
+              >
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                <span>الموقع</span>
+              </a>
             )}
             {missing && (
               <span className="inline-flex items-center gap-1 text-amber-700">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>بيانات الافتقاد ناقصة</span>
+                <span>بيانات ناقصة</span>
               </span>
             )}
           </div>
@@ -159,20 +198,38 @@ export const YouthCard: React.FC<YouthCardProps> = ({
           </div>
         </dl>
 
+        {record.prayer_request && (
+          <div className="mt-2.5 flex items-start gap-1.5 text-xs text-amber-900 bg-amber-50/70 rounded-xl px-3 py-2">
+            <Heart className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+            <span className="leading-relaxed">
+              <strong>طلبة صلاة:</strong> {record.prayer_request}
+            </span>
+          </div>
+        )}
+
         {record.notes && (
-          <p className="mt-3 text-xs text-slate-600 leading-relaxed line-clamp-2 bg-slate-50 rounded-xl px-3 py-2">
+          <p className="mt-2.5 text-xs text-slate-600 leading-relaxed line-clamp-2 bg-slate-50 rounded-xl px-3 py-2">
             {record.notes}
           </p>
         )}
 
-        {latestCall && (
-          <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-slate-500">
-            <History className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+        <button
+          type="button"
+          onClick={() => onOpenFollowUpLog(record)}
+          className="mt-3 w-full min-h-[38px] flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 hover:bg-blue-900/5 hover:border-blue-900/20 px-3 py-2 text-right transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-1.5 text-[11px] text-slate-600 min-w-0">
+            <History className="w-3.5 h-3.5 text-blue-900 shrink-0" />
             <span className="truncate">
-              آخر تواصل: {formatArabicDateTime(latestCall.date)} — {latestCall.note}
+              {latestCall
+                ? `آخر متابعة: ${latestCall.eventDate || formatArabicDateTime(latestCall.date)} — ${latestCall.note}`
+                : 'سجل المتابعة والحضور — اضغط لتسجيل أول متابعة'}
             </span>
-          </div>
-        )}
+          </span>
+          <span className="text-[11px] font-bold text-blue-900 whitespace-nowrap shrink-0 tabular-nums">
+            السجل ({record.call_history?.length || 0})
+          </span>
+        </button>
       </div>
 
       {/* One-Tap Mobile-First Action Bar (>= 44px touch targets) */}
@@ -182,7 +239,7 @@ export const YouthCard: React.FC<YouthCardProps> = ({
           onClick={() => onOpenWhatsApp(record)}
           disabled={!normalizedPhone}
           className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-emerald-50 text-emerald-800 hover:bg-emerald-100 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors cursor-pointer"
-          title="مراسلة عبر واتساب"
+          title="مراسلة عبر الواتساب العادي"
         >
           <MessageCircle className="w-4 h-4 shrink-0" />
           <span className="whitespace-nowrap">واتساب</span>
@@ -204,21 +261,33 @@ export const YouthCard: React.FC<YouthCardProps> = ({
           </span>
         )}
 
-        <button
-          type="button"
-          onClick={handleSaveVCard}
-          className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors cursor-pointer"
-          title="حفظ في جهات اتصال الهاتف"
-        >
-          <ContactRound className="w-4 h-4 shrink-0" />
-          <span className="whitespace-nowrap">حفظ رقم</span>
-        </button>
+        {androidContactHref ? (
+          <a
+            href={androidContactHref}
+            onClick={() => onContactSaved(record.youth_name)}
+            className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors"
+            title="فتح شاشة حفظ جهة الاتصال مباشرة على أندرويد"
+          >
+            <ContactRound className="w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">حفظ رقم</span>
+          </a>
+        ) : (
+          <button
+            type="button"
+            onClick={handleSaveVCard}
+            className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors cursor-pointer"
+            title="حفظ في جهات اتصال الهاتف"
+          >
+            <ContactRound className="w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">حفظ رقم</span>
+          </button>
+        )}
 
         <button
           type="button"
           onClick={() => onOpenQuickUpdate(record)}
           className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-blue-900 text-white hover:bg-blue-800 text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors cursor-pointer"
-          title="تحديث بيانات الافتقاد"
+          title="تحديث بيانات الشاب"
         >
           <ClipboardEdit className="w-4 h-4 shrink-0" />
           <span className="whitespace-nowrap">تحديث</span>

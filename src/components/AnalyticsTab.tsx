@@ -1,13 +1,27 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, Copy, FileText, MessageCircle, RotateCcw } from 'lucide-react';
 import type { YouthRecord } from '../types/visitation';
 import { EMIRATE_CHIPS } from '../types/visitation';
-import { isMissingInfo } from '../utils/helpers';
+import {
+  buildPersonalWhatsAppUrl,
+  buildWeeklySummaryWhatsAppMessage,
+  isFollowUpDue,
+  isMissingInfo,
+} from '../utils/helpers';
 
 interface AnalyticsTabProps {
   records: YouthRecord[];
 }
 
 export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
+  const generatedReport = useMemo(() => buildWeeklySummaryWhatsAppMessage(records), [records]);
+  const [reportText, setReportText] = useState(generatedReport);
+  const [copiedReport, setCopiedReport] = useState(false);
+
+  useEffect(() => {
+    setReportText(generatedReport);
+  }, [generatedReport]);
+
   const stats = useMemo(() => {
     const total = records.length;
     const completedCount = records.filter((r) => !isMissingInfo(r)).length;
@@ -17,6 +31,8 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
     const outsideUae = records.filter((r) => r.in_or_out_uae === 'خارج الإمارات').length;
     const totalCalls = records.reduce((acc, r) => acc + (r.call_history?.length || 0), 0);
     const visitsNeeded = records.filter((r) => r.visit_required === 'نعم').length;
+    const dueFollowUps = records.filter(isFollowUpDue).length;
+    const prayerCount = records.filter((r) => Boolean(r.prayer_request?.trim())).length;
 
     // Absence reasons breakdown
     const reasonMap = new Map<string, number>();
@@ -64,6 +80,8 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
       outsideUae,
       totalCalls,
       visitsNeeded,
+      dueFollowUps,
+      prayerCount,
       reasons,
       emirates,
       servants,
@@ -72,13 +90,24 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
 
   const maxReason = Math.max(1, ...stats.reasons.map((r) => r.count));
   const maxEmirate = Math.max(1, ...stats.emirates.map((e) => e.count));
+  const reportWaUrl = buildPersonalWhatsAppUrl(null, reportText);
+
+  const handleCopyReport = async () => {
+    try {
+      await navigator.clipboard.writeText(reportText);
+      setCopiedReport(true);
+      setTimeout(() => setCopiedReport(false), 2200);
+    } catch {
+      // Clipboard fallback ignored
+    }
+  };
 
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-xl font-bold text-slate-900">تحليلات ومتابعة الافتقاد</h2>
         <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-          نظرة شاملة على أسباب الغياب، التوزيع الجغرافي بالإمارات، ونسبة استكمال بيانات الخدام
+          نظرة شاملة على أسباب الغياب، التوزيع الجغرافي بالإمارات، والتقرير الأسبوعي الجاهز للمشاركة
         </p>
       </div>
 
@@ -105,7 +134,9 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
           <p className="text-2xl font-extrabold text-amber-700 tabular-nums mt-1">
             {stats.totalCalls}
           </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">مكالمة / رسالة في السجل</p>
+          <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+            مستحقة اليوم: {stats.dueFollowUps} · طلبات صلاة: {stats.prayerCount}
+          </p>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200/90 p-4">
           <p className="text-xs text-slate-500">زيارات منزلية مطلوبة</p>
@@ -115,6 +146,74 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
           <p className="text-[11px] text-slate-500 mt-0.5">تحتاج تنسيق زيارة قريبة</p>
         </div>
       </div>
+
+      {/* Weekly Summary Report for WhatsApp */}
+      <section className="bg-white rounded-2xl border border-blue-900/20 p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-900/10 text-blue-900 flex items-center justify-center shrink-0">
+              <FileText className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                التقرير الأسبوعي الجاهز للمشاركة (واتساب)
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                ملخص تلقائي لمتابعات آخر 7 أيام والزيارات وطلبات الصلاة لإرساله لأبونا أو جروب الخدام
+              </p>
+            </div>
+          </div>
+
+          {reportText !== generatedReport && (
+            <button
+              type="button"
+              onClick={() => setReportText(generatedReport)}
+              className="self-start sm:self-auto text-xs font-semibold text-slate-500 hover:text-blue-900 flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>إعادة توليد التقرير</span>
+            </button>
+          )}
+        </div>
+
+        <textarea
+          rows={9}
+          value={reportText}
+          onChange={(e) => setReportText(e.target.value)}
+          aria-label="نص التقرير الأسبوعي"
+          className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs sm:text-sm leading-relaxed text-slate-800 focus:bg-white focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+        />
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <a
+            href={reportWaUrl}
+            target={reportWaUrl.startsWith('http') ? '_blank' : undefined}
+            rel={reportWaUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
+            className="flex-1 min-h-[46px] px-5 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 transition-colors flex items-center justify-center gap-2"
+          >
+            <MessageCircle className="w-4 h-4 shrink-0" />
+            <span>إرسال التقرير عبر الواتساب الشخصي</span>
+          </a>
+
+          <button
+            type="button"
+            onClick={() => void handleCopyReport()}
+            className="min-h-[46px] px-5 rounded-xl border border-slate-300 bg-white text-slate-800 text-sm font-bold hover:bg-slate-50 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+          >
+            {copiedReport ? (
+              <>
+                <Check className="w-4 h-4 text-emerald-600" />
+                <span className="text-emerald-700">تم نسخ التقرير</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-4 h-4" />
+                <span>نسخ التقرير</span>
+              </>
+            )}
+          </button>
+        </div>
+      </section>
 
       {/* Distribution Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -215,3 +314,4 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
     </div>
   );
 };
+

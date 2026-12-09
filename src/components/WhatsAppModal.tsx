@@ -1,46 +1,63 @@
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, MessageCircle, X } from 'lucide-react';
-import type { YouthRecord } from '../types/visitation';
+import type { CustomWhatsAppTemplate, YouthRecord } from '../types/visitation';
 import {
-  WHATSAPP_TEMPLATES,
-  buildWhatsAppUrl,
+  DEFAULT_WHATSAPP_TEMPLATES,
+  buildPersonalWhatsAppUrl,
+  buildWebWhatsAppUrl,
   formatPhoneDisplay,
+  getWhatsAppNumber,
+  renderWhatsAppTemplate,
 } from '../utils/helpers';
 
 interface WhatsAppModalProps {
   record: YouthRecord | null;
+  templates: CustomWhatsAppTemplate[];
   onClose: () => void;
   onLogWhatsAppSent: (record: YouthRecord, templateTitle: string) => void;
 }
 
 export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
   record,
+  templates,
   onClose,
   onLogWhatsAppSent,
 }) => {
-  const [selectedId, setSelectedId] = useState<'long_absence' | 'two_weeks'>('two_weeks');
+  const activeTemplates = templates.length > 0 ? templates : DEFAULT_WHATSAPP_TEMPLATES;
+  const [selectedId, setSelectedId] = useState<string>(activeTemplates[0].id);
   const [messageText, setMessageText] = useState('');
   const [logToHistory, setLogToHistory] = useState(true);
 
   useEffect(() => {
     if (!record) return;
-    const defaultTplId = record.consecutive_absent >= 4 ? 'long_absence' : 'two_weeks';
-    setSelectedId(defaultTplId);
-    const tpl = WHATSAPP_TEMPLATES.find((t) => t.id === defaultTplId) || WHATSAPP_TEMPLATES[0];
-    setMessageText(tpl.buildMessage(record));
+    const preferred =
+      record.consecutive_absent >= 4
+        ? activeTemplates.find((t) => t.id === 'long_absence') || activeTemplates[0]
+        : activeTemplates.find((t) => t.id === 'two_weeks') || activeTemplates[0];
+    setSelectedId(preferred.id);
+    setMessageText(renderWhatsAppTemplate(preferred, record));
     setLogToHistory(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [record]);
 
   if (!record) return null;
 
-  const handleSelectTemplate = (id: 'long_absence' | 'two_weeks') => {
-    setSelectedId(id);
-    const tpl = WHATSAPP_TEMPLATES.find((t) => t.id === id);
-    if (tpl) setMessageText(tpl.buildMessage(record));
+  const handleSelectTemplate = (tpl: CustomWhatsAppTemplate) => {
+    setSelectedId(tpl.id);
+    setMessageText(renderWhatsAppTemplate(tpl, record));
   };
 
-  const waHref = buildWhatsAppUrl(record.phone, messageText);
-  const currentTpl = WHATSAPP_TEMPLATES.find((t) => t.id === selectedId);
+  const hasValidPhone = Boolean(getWhatsAppNumber(record.phone));
+  const personalWaHref = hasValidPhone ? buildPersonalWhatsAppUrl(record.phone, messageText) : '';
+  const webWaHref = hasValidPhone ? buildWebWhatsAppUrl(record.phone, messageText) : '';
+  const currentTpl = activeTemplates.find((t) => t.id === selectedId) || activeTemplates[0];
+
+  const handleSentClick = () => {
+    if (logToHistory) {
+      onLogWhatsAppSent(record, currentTpl?.title || 'رسالة واتساب');
+    }
+    onClose();
+  };
 
   return (
     <div
@@ -78,25 +95,27 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
         </div>
 
         <div className="p-5 overflow-y-auto space-y-4">
-          {/* Template Selector */}
+          {/* Dynamic Template Selector */}
           <div>
             <p className="text-xs font-semibold text-slate-500 mb-2">اختر قالب الرسالة الجاهز:</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {WHATSAPP_TEMPLATES.map((tpl) => {
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto">
+              {activeTemplates.map((tpl) => {
                 const active = selectedId === tpl.id;
                 return (
                   <button
                     key={tpl.id}
                     type="button"
-                    onClick={() => handleSelectTemplate(tpl.id)}
-                    className={`min-h-[56px] text-right rounded-xl border px-3.5 py-2.5 transition-all cursor-pointer ${
+                    onClick={() => handleSelectTemplate(tpl)}
+                    className={`min-h-[54px] text-right rounded-xl border px-3.5 py-2 transition-all cursor-pointer ${
                       active
                         ? 'border-blue-900 bg-blue-900/5 text-blue-950'
                         : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
                     }`}
                   >
-                    <p className="text-xs font-bold">{tpl.title}</p>
-                    <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{tpl.subtitle}</p>
+                    <p className="text-xs font-bold truncate">{tpl.title}</p>
+                    {tpl.subtitle && (
+                      <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{tpl.subtitle}</p>
+                    )}
                   </button>
                 );
               })}
@@ -127,29 +146,38 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
               onChange={(e) => setLogToHistory(e.target.checked)}
               className="w-4 h-4 rounded border-slate-300 text-blue-900 focus:ring-blue-900"
             />
-            <span>إضافة سجل تلقائي في سجل التواصل (Call History) عند فتح واتساب</span>
+            <span>إضافة سجل تلقائي في سجل التواصل عند فتح واتساب</span>
           </label>
         </div>
 
-        <div className="px-5 py-4 border-t border-slate-200 bg-slate-50 flex items-center gap-3 pb-safe">
-          {waHref ? (
-            <a
-              href={waHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => {
-                if (logToHistory) {
-                  onLogWhatsAppSent(record, currentTpl?.title || 'رسالة واتساب');
-                }
-                onClose();
-              }}
-              className="flex-1 min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 transition-colors"
-            >
-              <ExternalLink className="w-4 h-4 shrink-0" />
-              <span>فتح واتساب وإرسال الرسالة</span>
-            </a>
+        <div className="px-5 py-4 border-t border-slate-200 bg-slate-50 space-y-2 pb-safe">
+          {hasValidPhone ? (
+            <>
+              <a
+                href={personalWaHref}
+                target={personalWaHref.startsWith('http') ? '_blank' : undefined}
+                rel={personalWaHref.startsWith('http') ? 'noopener noreferrer' : undefined}
+                onClick={handleSentClick}
+                className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 transition-colors"
+              >
+                <MessageCircle className="w-4 h-4 shrink-0" />
+                <span>إرسال عبر الواتساب العادي (الشخصي)</span>
+              </a>
+              <div className="text-center">
+                <a
+                  href={webWaHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={handleSentClick}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-blue-900"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>فتح عبر المتصفح / واتساب ويب (بديل)</span>
+                </a>
+              </div>
+            </>
           ) : (
-            <span className="flex-1 min-h-[48px] flex items-center justify-center rounded-xl bg-slate-200 text-slate-500 text-sm font-semibold">
+            <span className="w-full min-h-[48px] flex items-center justify-center rounded-xl bg-slate-200 text-slate-500 text-sm font-semibold">
               لا يوجد رقم هاتف صالح
             </span>
           )}

@@ -1,4 +1,4 @@
-import type { YouthRecord } from '../types/visitation';
+import type { CustomWhatsAppTemplate, YouthRecord } from '../types/visitation';
 
 /**
  * Converts Arabic-Indic digits (٠١٢٣٤٥٦٧٨٩) to Western ASCII digits
@@ -14,7 +14,6 @@ export function normalizeDigits(input: string | number | null | undefined): stri
  * - If 10 digits starting with 05 -> +9715XXXXXXXX
  * - If 12 digits starting with 9715 -> +9715XXXXXXXX
  * - If 14 digits starting with 009715 -> +9715XXXXXXXX
- * - Preserves international numbers with + prefix cleanly
  */
 export function normalizeUAEPhone(raw: string | number | null | undefined): string {
   if (raw === null || raw === undefined) return '';
@@ -25,19 +24,15 @@ export function normalizeUAEPhone(raw: string | number | null | undefined): stri
   const digits = cleaned.replace(/\D/g, '');
   if (!digits) return '';
 
-  // 9 digits starting with 5 (e.g. 501234567)
   if (digits.length === 9 && digits.startsWith('5')) {
     return `+971${digits}`;
   }
-  // 10 digits starting with 05 (e.g. 0501234567)
   if (digits.length === 10 && digits.startsWith('05')) {
     return `+971${digits.slice(1)}`;
   }
-  // 12 digits starting with 9715
   if (digits.length === 12 && digits.startsWith('9715')) {
     return `+${digits}`;
   }
-  // 14 digits starting with 009715
   if (digits.length === 14 && digits.startsWith('009715')) {
     return `+${digits.slice(2)}`;
   }
@@ -47,17 +42,11 @@ export function normalizeUAEPhone(raw: string | number | null | undefined): stri
   return hasPlus ? `+${digits}` : digits;
 }
 
-/**
- * Returns clean numeric digits without '+' for wa.me links
- */
 export function getWhatsAppNumber(phone: string): string {
   const normalized = normalizeUAEPhone(phone);
   return normalized.replace(/\D/g, '');
 }
 
-/**
- * Formats display phone number nicely in LTR
- */
 export function formatPhoneDisplay(phone: string): string {
   const norm = normalizeUAEPhone(phone);
   if (norm.startsWith('+971') && norm.length === 13) {
@@ -72,54 +61,78 @@ export function getFirstName(fullName: string): string {
   return trimmed.split(/\s+/)[0];
 }
 
-export interface WhatsAppTemplate {
-  id: 'long_absence' | 'two_weeks';
-  title: string;
-  subtitle: string;
-  buildMessage: (record: YouthRecord) => string;
-}
-
-export const WHATSAPP_TEMPLATES: WhatsAppTemplate[] = [
+export const DEFAULT_WHATSAPP_TEMPLATES: CustomWhatsAppTemplate[] = [
   {
     id: 'long_absence',
     title: 'افتقاد غياب طويل وتحديث البيانات',
     subtitle: 'رسالة محبة للاطمئنان وتحديث الإمارة وسبب الغياب',
-    buildMessage: (record) => {
-      const firstName = getFirstName(record.youth_name);
-      return [
-        `سلام ونعمة يا ${firstName} 🤍`,
-        `مفتقدينك جدًا في اجتماع الشباب وبنصلي تكون بخير دايمًا.`,
-        `حبّينا نطمن عليك ونحدّث بياناتك معانا في الخدمة:`,
-        `• هل ما زلت متواجد داخل الإمارات وفي أي إمارة/منطقة حاليًا؟`,
-        `• هل في ظروف شغل أو سفر بتمنعك من الحضور، أو تحب نرتّب زيارة ليك؟`,
-        `مستنيين نسمع أخبارك الحلوة وتشرفنا قريب 🙏`,
-      ].join('\n');
-    },
+    body: [
+      'سلام ونعمة يا {الاسم} 🤍',
+      'مفتقدينك جدًا في اجتماع الشباب وبنصلي تكون بخير دايمًا.',
+      'حبّينا نطمن عليك ونحدّث بياناتك معانا في الخدمة:',
+      '• هل ما زلت متواجد داخل الإمارات وفي أي إمارة/منطقة حاليًا؟',
+      '• هل في ظروف شغل أو سفر بتمنعك من الحضور، أو تحب نرتّب زيارة ليك؟',
+      'مستنيين نسمع أخبارك الحلوة وتشرفنا قريب 🙏',
+    ].join('\n'),
   },
   {
     id: 'two_weeks',
     title: 'افتقاد غياب أسبوعين',
     subtitle: 'رسالة سريعة ودافئة للاطمئنان والدعوة للقاء القادم',
-    buildMessage: (record) => {
-      const firstName = getFirstName(record.youth_name);
-      return [
-        `سلام ونعمة يا ${firstName} 🤍`,
-        `وحشتنا جدًا بقالك أسبوعين مش بنشوفك في الاجتماع!`,
-        `طمنّا عليك يا رب تكون في أحسن حال، ومستنيينك تنوّرنا اللقاء الجاي بإذن ربنا 🙏`,
-      ].join('\n');
-    },
+    body: [
+      'سلام ونعمة يا {الاسم} 🤍',
+      'وحشتنا جدًا بقالك أسبوعين مش بنشوفك في الاجتماع!',
+      'طمنّا عليك يا رب تكون في أحسن حال، ومستنيينك تنوّرنا اللقاء الجاي بإذن ربنا 🙏',
+    ].join('\n'),
   },
 ];
 
-export function buildWhatsAppUrl(phone: string, message: string): string {
-  const waNum = getWhatsAppNumber(phone);
-  if (!waNum) return '';
-  return `https://wa.me/${waNum}?text=${encodeURIComponent(message)}`;
+export function renderWhatsAppTemplate(template: CustomWhatsAppTemplate, record: YouthRecord): string {
+  const firstName = getFirstName(record.youth_name);
+  return template.body.replace(/\{الاسم\}/g, firstName);
 }
 
 /**
- * Builds a clean WhatsApp message containing a servant's assigned youth list
+ * Builds a URL that explicitly targets Personal / Standard WhatsApp (com.whatsapp on Android,
+ * whatsapp:// scheme on iOS) instead of letting WhatsApp Business hijack wa.me links.
+ * Falls back smoothly to api.whatsapp.com on desktop or if Personal WhatsApp isn't installed.
  */
+export function buildPersonalWhatsAppUrl(phone: string | null | undefined, message: string): string {
+  const waNum = phone ? getWhatsAppNumber(phone) : '';
+  const encodedText = encodeURIComponent(message);
+  const webFallback = waNum
+    ? `https://api.whatsapp.com/send?phone=${waNum}&text=${encodedText}`
+    : `https://api.whatsapp.com/send?text=${encodedText}`;
+
+  if (typeof navigator === 'undefined') {
+    return webFallback;
+  }
+
+  const ua = navigator.userAgent.toLowerCase();
+  const isAndroid = /android/.test(ua);
+  const isIOS = /iphone|ipad|ipod/.test(ua);
+
+  if (isAndroid) {
+    const query = waNum ? `phone=${waNum}&text=${encodedText}` : `text=${encodedText}`;
+    return `intent://send/?${query}#Intent;scheme=whatsapp;package=com.whatsapp;S.browser_fallback_url=${encodeURIComponent(webFallback)};end`;
+  }
+
+  if (isIOS) {
+    const query = waNum ? `phone=${waNum}&text=${encodedText}` : `text=${encodedText}`;
+    return `whatsapp://send?${query}`;
+  }
+
+  return webFallback;
+}
+
+export function buildWebWhatsAppUrl(phone: string | null | undefined, message: string): string {
+  const waNum = phone ? getWhatsAppNumber(phone) : '';
+  const encodedText = encodeURIComponent(message);
+  return waNum
+    ? `https://api.whatsapp.com/send?phone=${waNum}&text=${encodedText}`
+    : `https://api.whatsapp.com/send?text=${encodedText}`;
+}
+
 export function buildServantListWhatsAppMessage(
   servantName: string,
   records: YouthRecord[]
@@ -128,19 +141,105 @@ export function buildServantListWhatsAppMessage(
   const lines = records.map((r, idx) => {
     const phone = normalizeUAEPhone(r.phone) || 'بدون رقم';
     const absenceInfo =
-      r.consecutive_absent > 0 ? `انقطاع: ${r.consecutive_absent} أسابيع` : 'حاضر مؤخراً';
+      r.consecutive_absent > 0 ? `انقطاع: ${r.consecutive_absent} أسابيع` : 'منتظم';
     const visitFlag = r.visit_required === 'نعم' ? ' | ⚠️ مطلوب زيارة' : '';
-    return `${idx + 1}. ${r.youth_name} (كود ${r.youth_code})\n   📱 ${phone} | ${absenceInfo}${visitFlag}`;
+    const followupFlag = r.next_followup_date ? ` | 📅 متابعة: ${r.next_followup_date}` : '';
+    return `${idx + 1}. ${r.youth_name} (كود ${r.youth_code})\n   📱 ${phone} | ${absenceInfo}${visitFlag}${followupFlag}`;
   });
   const footer = `\nربنا يعوض تعب محبتك وخدمتك 🙏`;
   return `${header}\n${lines.join('\n\n')}\n${footer}`;
 }
 
+export function buildPrayerListWhatsAppMessage(records: YouthRecord[]): string {
+  const withPrayer = records.filter((r) => Boolean(r.prayer_request?.trim()));
+  const header = `🙏 قائمة طلبات الصلاة — خدمة راعِينا (${withPrayer.length} طلبة):\n`;
+  const lines = withPrayer.map(
+    (r, idx) => `${idx + 1}. ${r.youth_name} (${r.servant_name}): ${r.prayer_request}`
+  );
+  const footer = `\n«صَلُّوا بَعْضُكُمْ لأَجْلِ بَعْضٍ» 🤍`;
+  return `${header}\n${lines.join('\n')}\n${footer}`;
+}
+
+export function buildWeeklySummaryWhatsAppMessage(records: YouthRecord[]): string {
+  const now = new Date();
+  const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const dateLabel = new Intl.DateTimeFormat('ar-AE', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  }).format(now);
+
+  let weeklyFollowUps = 0;
+  let weeklyAttendance = 0;
+  const contactedYouthCodes = new Set<string>();
+
+  records.forEach((r) => {
+    (r.call_history || []).forEach((entry) => {
+      const entryDate = new Date(entry.eventDate || entry.date);
+      if (!Number.isNaN(entryDate.getTime()) && entryDate >= sevenDaysAgo) {
+        weeklyFollowUps += 1;
+        contactedYouthCodes.add(r.youth_code);
+        if (entry.type === 'attendance') {
+          weeklyAttendance += 1;
+        }
+      }
+    });
+  });
+
+  const total = records.length;
+  const completedCount = records.filter((r) => !isMissingInfo(r)).length;
+  const completionPct = total > 0 ? Math.round((completedCount / total) * 100) : 0;
+  const visitsList = records.filter((r) => r.visit_required === 'نعم');
+  const prayersList = records.filter((r) => Boolean(r.prayer_request?.trim()));
+  const dueFollowUps = records.filter(isFollowUpDue).length;
+
+  const lines: string[] = [
+    `📋 *الملخص الأسبوعي لخدمة الافتقاد — راعِينا*`,
+    `🗓️ التاريخ: ${dateLabel}`,
+    ``,
+    `• إجمالي الشباب المسجلين: *${total}*`,
+    `• نسبة اكتمال البيانات: *${completionPct}%*`,
+    `• عدد المتابعات خلال آخر 7 أيام: *${weeklyFollowUps}* متابعة لـ *${contactedYouthCodes.size}* شاب`,
+    `• حالات حضور مسجلة هذا الأسبوع: *${weeklyAttendance}*`,
+    `• متابعات مستحقة اليوم / متأخرة: *${dueFollowUps}*`,
+    `• زيارات منزلية مطلوبة حالياً: *${visitsList.length}*`,
+  ];
+
+  if (visitsList.length > 0) {
+    lines.push('', `🏠 *حالات تحتاج زيارة قريبة:*`);
+    visitsList.slice(0, 6).forEach((v, i) => {
+      const sched = v.visit_date ? ` (${v.visit_date})` : '';
+      const area = v.emirate_area ? ` - ${v.emirate_area}` : '';
+      lines.push(`${i + 1}. ${v.youth_name}${area}${sched} — خادم: ${v.servant_name}`);
+    });
+    if (visitsList.length > 6) {
+      lines.push(`... وعدد ${visitsList.length - 6} حالات أخرى داخل التطبيق.`);
+    }
+  }
+
+  if (prayersList.length > 0) {
+    lines.push('', `🙏 *طلبات صلاة (${prayersList.length}):*`);
+    prayersList.slice(0, 5).forEach((p, i) => {
+      lines.push(`${i + 1}. ${p.youth_name}: ${p.prayer_request}`);
+    });
+  }
+
+  lines.push('', `ربنا يبارك الخدمة ويعوّض تعب محبتكم 🤍`);
+  return lines.join('\n');
+}
+
+export function isAndroidDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /android/i.test(navigator.userAgent);
+}
+
 /**
- * Generates and triggers download of a UTF-8 vCard (.vcf) for saving to phone contacts
+ * Builds an Android Chrome Intent URL that opens the native "Create New Contact"
+ * screen pre-filled with the youth's name, phone, organization, and notes
+ * (no .vcf download required on Android).
  */
-export function downloadYouthVCard(record: YouthRecord): void {
-  const formattedName = `${record.youth_name} - راعِينا (${record.youth_code})`;
+export function buildAndroidAddContactIntentUrl(record: YouthRecord): string {
+  const formattedName = `${record.youth_name} - راعِينا`;
   const phone = normalizeUAEPhone(record.phone);
   const noteParts = [
     `كود الشاب: ${record.youth_code}`,
@@ -149,28 +248,94 @@ export function downloadYouthVCard(record: YouthRecord): void {
     record.notes ? `ملاحظات: ${record.notes}` : '',
   ].filter(Boolean);
 
+  const intentParts: string[] = [
+    'action=android.intent.action.INSERT',
+    'type=vnd.android.cursor.dir/contact',
+    `S.name=${encodeURIComponent(formattedName)}`,
+  ];
+
+  if (phone) {
+    intentParts.push(`S.phone=${encodeURIComponent(phone)}`);
+  }
+  intentParts.push(`S.company=${encodeURIComponent('راعِينا - خدمة افتقاد الشباب')}`);
+  if (noteParts.length > 0) {
+    intentParts.push(`S.notes=${encodeURIComponent(noteParts.join(' | '))}`);
+  }
+
+  return `intent:#Intent;${intentParts.join(';')};end`;
+}
+
+function escapeVCardValue(val: string): string {
+  return val
+    .replace(/\\/g, '\\\\')
+    .replace(/\r?\n/g, '\\n')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,');
+}
+
+export function downloadYouthVCard(record: YouthRecord): void {
+  const formattedName = `${record.youth_name} - راعِينا`;
+  const phone = normalizeUAEPhone(record.phone);
+  const noteParts = [
+    `كود الشاب: ${record.youth_code}`,
+    record.servant_name ? `الخادم: ${record.servant_name}` : '',
+    record.emirate_area ? `المنطقة: ${record.emirate_area}` : '',
+    record.notes ? `ملاحظات: ${record.notes}` : '',
+  ].filter(Boolean);
+
+  const safeName = escapeVCardValue(formattedName);
+  const safeOrg = escapeVCardValue('راعِينا - خدمة افتقاد الشباب');
+  const safeNotes = escapeVCardValue(noteParts.join(' | '));
+
+  // Strict RFC 2426 vCard 3.0 (UTF-8 WITHOUT BOM, no vCard 2.1 CHARSET params)
+  // so Android Contacts, iOS Contacts, macOS, and Windows all import it cleanly.
   const vcardLines = [
     'BEGIN:VCARD',
     'VERSION:3.0',
-    `FN;CHARSET=UTF-8:${formattedName}`,
-    `N;CHARSET=UTF-8:${formattedName};;;;`,
-    phone ? `TEL;TYPE=CELL,VOICE:${phone}` : '',
-    `ORG;CHARSET=UTF-8:راعِينا - خدمة افتقاد الشباب`,
-    noteParts.length > 0 ? `NOTE;CHARSET=UTF-8:${noteParts.join(' | ')}` : '',
+    `N:${safeName};;;;`,
+    `FN:${safeName}`,
+    phone ? `TEL;TYPE=CELL:${phone}` : '',
+    `ORG:${safeOrg}`,
+    noteParts.length > 0 ? `NOTE:${safeNotes}` : '',
     'END:VCARD',
   ].filter(Boolean);
 
-  const blob = new Blob(['\uFEFF' + vcardLines.join('\r\n')], {
+  const vcardContent = `${vcardLines.join('\r\n')}\r\n`;
+  const blob = new Blob([vcardContent], {
     type: 'text/vcard;charset=utf-8',
   });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${record.youth_name.replace(/[\\/:*?"<>|]/g, '')}_${record.youth_code}.vcf`;
+  const safeCode = normalizeDigits(record.youth_code).replace(/[^\w-]/g, '') || 'contact';
+  link.download = `raeena_${safeCode}.vcf`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function getTodayIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function addDaysToToday(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function isFollowUpDue(record: YouthRecord): boolean {
+  const dt = record.next_followup_date?.trim();
+  if (!dt) return false;
+  return dt <= getTodayIsoDate();
 }
 
 export function isMissingInfo(record: YouthRecord): boolean {

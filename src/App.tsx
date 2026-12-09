@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   KeyRound,
   LogOut,
+  MessageCircle,
   Search,
   Settings,
   UserPlus,
@@ -18,12 +19,17 @@ import type {
   AdminTab,
   AppSettings,
   AuthSession,
+  CustomWhatsAppTemplate,
   FilterKey,
   YouthRecord,
 } from './types/visitation';
 import { dataService } from './services/dataService';
 import {
+  buildPersonalWhatsAppUrl,
+  buildPrayerListWhatsAppMessage,
+  DEFAULT_WHATSAPP_TEMPLATES,
   isAbsentTwoToThreeWeeks,
+  isFollowUpDue,
   isMissingInfo,
   normalizeDigits,
 } from './utils/helpers';
@@ -32,7 +38,7 @@ import { RaeenaLogo } from './components/RaeenaLogo';
 import { LoginScreen } from './components/LoginScreen';
 import { YouthCard } from './components/YouthCard';
 import { WhatsAppModal } from './components/WhatsAppModal';
-import { QuickUpdateModal } from './components/QuickUpdateModal';
+import { QuickUpdateModal, type YouthModalTab } from './components/QuickUpdateModal';
 import { ServantsTab } from './components/ServantsTab';
 import { ImportExportTab } from './components/ImportExportTab';
 import { AnalyticsTab } from './components/AnalyticsTab';
@@ -47,10 +53,12 @@ const SESSION_STORAGE_KEY = 'raeena_auth_session_v1';
 
 const FILTER_OPTIONS: Array<{ key: FilterKey; label: string }> = [
   { key: 'all', label: 'الكل' },
+  { key: 'due_followup', label: 'متابعات اليوم' },
   { key: 'latest_batch', label: 'أحدث استيراد' },
   { key: 'absent_2_3', label: 'غياب 2-3 أسابيع' },
   { key: 'missing_info', label: 'بيانات ناقصة' },
   { key: 'visit_required', label: 'مطلوب زيارة' },
+  { key: 'has_prayer', label: 'طلبات صلاة' },
 ];
 
 const ADMIN_NAV_ITEMS: Array<{ key: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
@@ -77,7 +85,11 @@ function readStoredSession(): AuthSession | null {
 
 export default function App() {
   const [records, setRecords] = useState<YouthRecord[]>([]);
-  const [settings, setSettings] = useState<AppSettings>({ admin_pin: '1234', servant_pins: {} });
+  const [settings, setSettings] = useState<AppSettings>({
+    admin_pin: '1234',
+    servant_pins: {},
+    whatsapp_templates: DEFAULT_WHATSAPP_TEMPLATES,
+  });
   const [session, setSession] = useState<AuthSession | null>(() => readStoredSession());
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -91,6 +103,7 @@ export default function App() {
   // Modals
   const [whatsappRecord, setWhatsappRecord] = useState<YouthRecord | null>(null);
   const [editingRecord, setEditingRecord] = useState<YouthRecord | null>(null);
+  const [editingTab, setEditingTab] = useState<YouthModalTab>('details');
   const [savingRecord, setSavingRecord] = useState(false);
   const [sqlModalOpen, setSqlModalOpen] = useState(false);
   const [servantPinModalOpen, setServantPinModalOpen] = useState(false);
@@ -187,6 +200,8 @@ export default function App() {
       missing: metricBaseRecords.filter(isMissingInfo).length,
       absent2to3: metricBaseRecords.filter(isAbsentTwoToThreeWeeks).length,
       visitRequired: metricBaseRecords.filter((r) => r.visit_required === 'نعم').length,
+      dueFollowUps: metricBaseRecords.filter(isFollowUpDue).length,
+      prayerRequests: metricBaseRecords.filter((r) => Boolean(r.prayer_request?.trim())).length,
     };
   }, [metricBaseRecords]);
 
@@ -197,9 +212,11 @@ export default function App() {
     return metricBaseRecords
       .filter((r) => {
         if (activeFilter === 'latest_batch' && !r.is_latest_batch) return false;
+        if (activeFilter === 'due_followup' && !isFollowUpDue(r)) return false;
         if (activeFilter === 'absent_2_3' && !isAbsentTwoToThreeWeeks(r)) return false;
         if (activeFilter === 'missing_info' && !isMissingInfo(r)) return false;
         if (activeFilter === 'visit_required' && r.visit_required !== 'نعم') return false;
+        if (activeFilter === 'has_prayer' && !r.prayer_request?.trim()) return false;
 
         if (q) {
           const hayName = (r.youth_name || '').toLowerCase();
@@ -216,13 +233,20 @@ export default function App() {
       .sort((a, b) => b.consecutive_absent - a.consecutive_absent);
   }, [metricBaseRecords, activeFilter, searchQuery]);
 
-  const handleSaveRecord = async (updated: YouthRecord) => {
+  const handleSaveRecord = async (
+    updated: YouthRecord,
+    options?: { keepOpen?: boolean; toastMessage?: string }
+  ) => {
     setSavingRecord(true);
     try {
       const saved = await dataService.updateRecord(updated);
       setRecords((prev) => prev.map((r) => (r.youth_code === saved.youth_code ? saved : r)));
-      setEditingRecord(null);
-      showToast(`تم حفظ تحديث بيانات ${saved.youth_name} بنجاح.`);
+      if (options?.keepOpen) {
+        setEditingRecord(saved);
+      } else {
+        setEditingRecord(null);
+      }
+      showToast(options?.toastMessage || `تم حفظ تحديث بيانات ${saved.youth_name} بنجاح.`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'تعذر حفظ التحديث.');
     } finally {
@@ -238,7 +262,9 @@ export default function App() {
       call_history: [
         {
           date: new Date().toISOString(),
+          eventDate: new Date().toISOString().slice(0, 10),
           servant: actor,
+          type: 'whatsapp',
           note: `تم إرسال رسالة واتساب (${templateTitle})`,
         },
         ...(record.call_history || []),
@@ -248,6 +274,9 @@ export default function App() {
     try {
       const saved = await dataService.updateRecord(updated);
       setRecords((prev) => prev.map((r) => (r.youth_code === saved.youth_code ? saved : r)));
+      if (editingRecord?.youth_code === saved.youth_code) {
+        setEditingRecord(saved);
+      }
       showToast(`تم تسجيل تواصل واتساب مع ${saved.youth_name}.`);
     } catch {
       // Non-blocking
@@ -363,6 +392,31 @@ export default function App() {
     } finally {
       setSavingRecord(false);
     }
+  };
+
+  const handleTransferServantYouth = async (fromServant: string, toServant: string) => {
+    const fromClean = fromServant.trim();
+    const toClean = toServant.trim();
+    if (!fromClean || !toClean || fromClean === toClean) return;
+
+    const countToMove = records.filter((r) => r.servant_name.trim() === fromClean).length;
+    await dataService.renameServant(fromClean, toClean);
+    setRecords((prev) =>
+      prev.map((r) =>
+        r.servant_name.trim() === fromClean ? { ...r, servant_name: toClean } : r
+      )
+    );
+    showToast(`تم نقل ${countToMove} شاب من «${fromClean}» إلى «${toClean}» بنجاح.`);
+  };
+
+  const handleUpdateTemplates = async (templates: CustomWhatsAppTemplate[]) => {
+    const nextSettings: AppSettings = {
+      ...settings,
+      whatsapp_templates: templates,
+    };
+    const saved = await dataService.saveSettings(nextSettings);
+    setSettings(saved);
+    showToast('تم حفظ قوالب رسائل واتساب بنجاح.');
   };
 
   const handleUpdateAdminPin = async (newPin: string) => {
@@ -730,23 +784,71 @@ export default function App() {
                 >
                   {FILTER_OPTIONS.map((f) => {
                     const active = activeFilter === f.key;
+                    const countBadge =
+                      f.key === 'due_followup' && topStats.dueFollowUps > 0
+                        ? topStats.dueFollowUps
+                        : f.key === 'has_prayer' && topStats.prayerRequests > 0
+                        ? topStats.prayerRequests
+                        : null;
                     return (
                       <button
                         key={f.key}
                         type="button"
                         onClick={() => setActiveFilter(f.key)}
-                        className={`min-h-[40px] px-4 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                        className={`min-h-[40px] px-4 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer ${
                           active
                             ? 'bg-blue-900 text-white'
                             : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                         }`}
                       >
-                        {f.label}
+                        <span>{f.label}</span>
+                        {countBadge !== null && (
+                          <span
+                            className={`text-[11px] font-extrabold tabular-nums px-1.5 py-0.5 rounded-md ${
+                              active
+                                ? 'bg-white/20 text-white'
+                                : f.key === 'due_followup'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-indigo-100 text-indigo-800'
+                            }`}
+                          >
+                            {countBadge}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
               </section>
+
+              {/* Share Prayer List Action Bar when Prayer Filter is Active */}
+              {activeFilter === 'has_prayer' && filteredRecords.length > 0 && (() => {
+                const prayerWaUrl = buildPersonalWhatsAppUrl(
+                  null,
+                  buildPrayerListWhatsAppMessage(filteredRecords)
+                );
+                return (
+                  <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-bold text-indigo-950">
+                        قائمة طلبات الصلاة ({filteredRecords.length} طلبة)
+                      </p>
+                      <p className="text-xs text-indigo-800/80 mt-0.5">
+                        يمكنك مشاركة قائمة طلبات الصلاة كاملة مع جروب الخدام أو أبونا عبر الواتساب الشخصي
+                      </p>
+                    </div>
+                    <a
+                      href={prayerWaUrl}
+                      target={prayerWaUrl.startsWith('http') ? '_blank' : undefined}
+                      rel={prayerWaUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
+                      className="min-h-[42px] px-4 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-bold hover:bg-emerald-700 transition-colors flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+                    >
+                      <MessageCircle className="w-4 h-4 shrink-0" />
+                      <span>إرسال قائمة الصلاة واتساب</span>
+                    </a>
+                  </div>
+                );
+              })()}
 
               {/* Results Count & Youth Cards Grid */}
               <div className="flex items-center justify-between text-xs text-slate-500">
@@ -785,8 +887,15 @@ export default function App() {
                       record={record}
                       isAdmin={isAdmin}
                       onOpenWhatsApp={(rec) => setWhatsappRecord(rec)}
-                      onOpenQuickUpdate={(rec) => setEditingRecord(rec)}
-                      onContactSaved={(name) => showToast(`تم تنزيل ملف جهة الاتصال لـ ${name}.`)}
+                      onOpenQuickUpdate={(rec) => {
+                        setEditingTab('details');
+                        setEditingRecord(rec);
+                      }}
+                      onOpenFollowUpLog={(rec) => {
+                        setEditingTab('timeline');
+                        setEditingRecord(rec);
+                      }}
+                      onContactSaved={(name) => showToast(`تم فتح جهات الاتصال لحفظ رقم ${name}.`)}
                     />
                   ))}
                 </div>
@@ -799,9 +908,11 @@ export default function App() {
             <ServantsTab
               records={records}
               settings={settings}
+              allServants={distinctServants}
               onUpdateServantPin={handleUpdateServantPin}
               onAddServant={handleAddServant}
               onRemoveServant={handleRemoveServant}
+              onTransferServantYouth={handleTransferServantYouth}
               onOpenAddYouthForServant={(servantName) => {
                 setAddYouthDefaultServant(servantName);
                 setAddYouthModalOpen(true);
@@ -833,6 +944,7 @@ export default function App() {
               settings={settings}
               isOnlineDatabase={isOnlineDb}
               onUpdateAdminPin={handleUpdateAdminPin}
+              onUpdateTemplates={handleUpdateTemplates}
               onOpenSqlModal={() => setSqlModalOpen(true)}
               onResetSampleData={handleResetSampleData}
             />
@@ -871,13 +983,17 @@ export default function App() {
       {/* Modals */}
       <WhatsAppModal
         record={whatsappRecord}
+        templates={settings.whatsapp_templates}
         onClose={() => setWhatsappRecord(null)}
         onLogWhatsAppSent={handleLogWhatsAppSent}
       />
 
       <QuickUpdateModal
         record={editingRecord}
+        initialTab={editingTab}
         actorName={actorDisplayName}
+        isAdmin={isAdmin}
+        allServants={distinctServants}
         saving={savingRecord}
         onClose={() => setEditingRecord(null)}
         onSave={handleSaveRecord}
