@@ -106,6 +106,7 @@ export default function App() {
   // Navigation & Filters
   const [adminTab, setAdminTab] = useState<AdminTab>('followup');
   const [activeFilter, setActiveFilter] = useState<FilterKey>('all');
+  const [neglectedDays, setNeglectedDays] = useState<number>(14);
   const [servantFilter, setServantFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -228,14 +229,14 @@ export default function App() {
       absent2to3: activeMetricBaseRecords.filter(isAbsentTwoToThreeWeeks).length,
       visitRequired: activeMetricBaseRecords.filter((r) => r.visit_required === 'نعم').length,
       dueFollowUps: activeMetricBaseRecords.filter(isFollowUpDue).length,
-      neglected14d: activeMetricBaseRecords.filter((r) => isNeglectedYouth(r, 14)).length,
+      neglected14d: activeMetricBaseRecords.filter((r) => isNeglectedYouth(r, neglectedDays)).length,
       birthdayWeek: activeMetricBaseRecords.filter((r) =>
         Boolean(getBirthdayInfo(r.birth_date)?.isThisWeek)
       ).length,
       prayerRequests: activeMetricBaseRecords.filter((r) => Boolean(r.prayer_request?.trim())).length,
       archivedCount: archivedMetricBaseRecords.length,
     };
-  }, [activeMetricBaseRecords, archivedMetricBaseRecords]);
+  }, [activeMetricBaseRecords, archivedMetricBaseRecords, neglectedDays]);
 
   // Apply filter pills, servant dropdown, search, and priority sorting
   const filteredRecords = useMemo(() => {
@@ -248,7 +249,7 @@ export default function App() {
         if (!isViewingArchive) {
           if (activeFilter === 'latest_batch' && !r.is_latest_batch) return false;
           if (activeFilter === 'due_followup' && !isFollowUpDue(r)) return false;
-          if (activeFilter === 'neglected_14d' && !isNeglectedYouth(r, 14)) return false;
+          if (activeFilter === 'neglected_14d' && !isNeglectedYouth(r, neglectedDays)) return false;
           if (activeFilter === 'birthday_week' && !getBirthdayInfo(r.birth_date)?.isThisWeek) {
             return false;
           }
@@ -282,7 +283,14 @@ export default function App() {
           getPriorityRank(b) - getPriorityRank(a) || b.consecutive_absent - a.consecutive_absent
         );
       });
-  }, [activeMetricBaseRecords, archivedMetricBaseRecords, activeFilter, searchQuery, session]);
+  }, [
+    activeMetricBaseRecords,
+    archivedMetricBaseRecords,
+    activeFilter,
+    neglectedDays,
+    searchQuery,
+    session,
+  ]);
 
   const handleSaveRecord = async (
     updated: YouthRecord,
@@ -544,19 +552,28 @@ export default function App() {
     }
   };
 
-  const handleTransferServantYouth = async (fromServant: string, toServant: string) => {
+  const handleTransferServantYouth = async (
+    fromServant: string,
+    toServant: string,
+    youthCodes: string[]
+  ) => {
     const fromClean = fromServant.trim();
     const toClean = toServant.trim();
-    if (!fromClean || !toClean || fromClean === toClean) return;
+    const cleanCodes = Array.from(new Set(youthCodes.map((c) => c.trim()).filter(Boolean)));
+    if (!fromClean || !toClean || fromClean === toClean || cleanCodes.length === 0) return;
 
-    const countToMove = records.filter((r) => r.servant_name.trim() === fromClean).length;
-    await dataService.renameServant(fromClean, toClean);
+    const codeSet = new Set(cleanCodes);
+    const movingRecords = records.filter((r) => codeSet.has(r.youth_code));
+    await dataService.transferYouthToServant(cleanCodes, toClean);
     setRecords((prev) =>
-      prev.map((r) =>
-        r.servant_name.trim() === fromClean ? { ...r, servant_name: toClean } : r
-      )
+      prev.map((r) => (codeSet.has(r.youth_code) ? { ...r, servant_name: toClean } : r))
     );
-    showToast(`تم نقل ${countToMove} شاب من «${fromClean}» إلى «${toClean}» بنجاح.`);
+
+    if (movingRecords.length === 1) {
+      showToast(`تم نقل «${movingRecords[0].youth_name}» من «${fromClean}» إلى «${toClean}» بنجاح.`);
+    } else {
+      showToast(`تم نقل ${movingRecords.length} شاب من «${fromClean}» إلى «${toClean}» بنجاح.`);
+    }
   };
 
   const handleUpdateTemplates = async (templates: CustomWhatsAppTemplate[]) => {
@@ -733,7 +750,7 @@ export default function App() {
         </header>
 
         {/* Main Content Viewport */}
-        <main className={`flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 ${isAdmin ? 'pb-24 lg:pb-10' : 'pb-10'}`}>
+        <main className={`flex-1 min-w-0 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 ${isAdmin ? 'pb-24 lg:pb-10' : 'pb-10'}`}>
           {loadError && (
             <div className="mb-5 rounded-2xl bg-rose-50 border border-rose-200 p-4 flex items-center justify-between gap-3 text-sm text-rose-800">
               <span>{loadError}</span>
@@ -999,14 +1016,16 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Interactive Filter Segmented Bar */}
+                {/* Interactive Filter Wrapped Bar (All options cleanly visible on desktop & mobile) */}
                 <div
                   role="group"
                   aria-label="فلاتر الافتقاد السريعة"
-                  className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
+                  className="flex flex-wrap items-center gap-2"
                 >
                   {FILTER_OPTIONS.filter((f) => !f.adminOnly || isAdmin).map((f) => {
                     const active = activeFilter === f.key;
+                    const displayLabel =
+                      f.key === 'neglected_14d' ? `بدون تواصل (+${neglectedDays} يوم)` : f.label;
                     const countBadge =
                       f.key === 'due_followup' && topStats.dueFollowUps > 0
                         ? topStats.dueFollowUps
@@ -1037,7 +1056,7 @@ export default function App() {
                         key={f.key}
                         type="button"
                         onClick={() => setActiveFilter(f.key)}
-                        className={`min-h-[40px] px-4 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer ${
+                        className={`min-h-[38px] px-3.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
                           active
                             ? f.key === 'archived'
                               ? 'bg-slate-800 text-white'
@@ -1045,7 +1064,7 @@ export default function App() {
                             : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                         }`}
                       >
-                        <span>{f.label}</span>
+                        <span>{displayLabel}</span>
                         {countBadge !== null && (
                           <span
                             className={`text-[11px] font-extrabold tabular-nums px-1.5 py-0.5 rounded-md ${badgeStyle}`}
@@ -1057,6 +1076,65 @@ export default function App() {
                     );
                   })}
                 </div>
+
+                {/* Customizable Days Picker when "No Contact" filter is active */}
+                {activeFilter === 'neglected_14d' && (
+                  <div className="rounded-2xl border border-rose-200/90 bg-rose-50/70 p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs sm:text-sm font-extrabold text-rose-950">
+                        عرض الشباب الذين لم يتم التواصل معهم منذ {neglectedDays} يوم أو أكثر
+                      </p>
+                      <p className="text-[11px] sm:text-xs text-rose-800/85 mt-0.5">
+                        اختر عدد الأيام من الأزرار الجاهزة أو اكتب أي عدد أيام تريده للتصفية الفورية
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {[3, 7, 14, 21, 30, 60].map((days) => {
+                        const isSelected = neglectedDays === days;
+                        return (
+                          <button
+                            key={days}
+                            type="button"
+                            onClick={() => setNeglectedDays(days)}
+                            className={`min-h-[36px] px-3 rounded-xl text-xs font-bold tabular-nums transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-rose-700 text-white'
+                                : 'bg-white border border-rose-200 text-rose-900 hover:bg-rose-100/70'
+                            }`}
+                          >
+                            {days} {days <= 10 ? 'أيام' : 'يوم'}
+                          </button>
+                        );
+                      })}
+
+                      <div className="flex items-center gap-1.5 bg-white border border-rose-200 rounded-xl px-2.5 min-h-[36px]">
+                        <label
+                          htmlFor="custom-neglected-days"
+                          className="text-[11px] font-bold text-slate-600 whitespace-nowrap"
+                        >
+                          مدة مخصصة:
+                        </label>
+                        <input
+                          id="custom-neglected-days"
+                          type="number"
+                          min={1}
+                          max={365}
+                          dir="ltr"
+                          value={neglectedDays}
+                          onChange={(e) => {
+                            const parsed = parseInt(normalizeDigits(e.target.value), 10);
+                            if (Number.isFinite(parsed) && parsed >= 1) {
+                              setNeglectedDays(Math.min(365, parsed));
+                            }
+                          }}
+                          className="w-14 text-center font-code text-xs font-bold text-rose-900 focus:outline-none"
+                        />
+                        <span className="text-[11px] font-semibold text-slate-500">يوم</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </section>
 
               {/* Share Prayer List Action Bar when Prayer Filter is Active */}

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Archive,
   ArchiveRestore,
+  Briefcase,
   Cake,
   Calendar,
   CalendarCheck,
@@ -9,6 +10,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ClipboardEdit,
+  Clock,
   FileText,
   Flag,
   Heart,
@@ -29,6 +31,7 @@ import {
   EMIRATE_CHIPS,
   IN_OUT_UAE_OPTIONS,
   RESIDENCY_OPTIONS,
+  TIME_IN_COUNTRY_CHIPS,
   YES_NO_OPTIONS,
   type CallHistoryEntry,
   type FollowUpType,
@@ -174,6 +177,9 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
   const [prayerRequest, setPrayerRequest] = useState('');
   const [priority, setPriority] = useState<YouthPriority>('normal');
   const [birthDate, setBirthDate] = useState('');
+  const [job, setJob] = useState('');
+  const [timeInCountry, setTimeInCountry] = useState('');
+  const [confessionFather, setConfessionFather] = useState('');
   const [notes, setNotes] = useState('');
   const [quickSaveNote, setQuickSaveNote] = useState('');
 
@@ -207,6 +213,9 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
     setPrayerRequest(record.prayer_request || '');
     setPriority(record.priority || 'normal');
     setBirthDate(record.birth_date || '');
+    setJob(record.job || '');
+    setTimeInCountry(record.time_in_country || '');
+    setConfessionFather(record.confession_father || '');
     setNotes(record.notes || '');
     setQuickSaveNote('');
     setShowArchiveForm(false);
@@ -309,6 +318,9 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
       prayer_request: prayerRequest.trim(),
       priority,
       birth_date: birthDate.trim(),
+      job: job.trim(),
+      time_in_country: timeInCountry.trim(),
+      confession_father: confessionFather.trim(),
       notes: notes.trim(),
       call_history: [newLogEntry, ...historyList],
       updated_at: new Date().toISOString(),
@@ -969,65 +981,146 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                 )}
               </div>
 
-              {/* 7. Priority Level & Birth Date */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <p className="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1.5">
-                    <Flag className="w-3.5 h-3.5 text-rose-600" />
-                    <span>مستوى أولوية المتابعة</span>
-                  </p>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {[
-                      {
-                        key: 'normal' as YouthPriority,
-                        label: 'عادي',
-                        activeClass: 'border-blue-900 bg-blue-900 text-white',
-                      },
-                      {
-                        key: 'attention' as YouthPriority,
-                        label: 'اهتمام خاص',
-                        activeClass: 'border-amber-600 bg-amber-600 text-white',
-                      },
-                      {
-                        key: 'urgent' as YouthPriority,
-                        label: 'عاجل',
-                        activeClass: 'border-rose-700 bg-rose-700 text-white',
-                      },
-                    ].map((opt) => {
-                      const active = priority === opt.key;
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          onClick={() => setPriority(opt.key)}
-                          className={`min-h-[42px] px-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
-                            active
-                              ? opt.activeClass
-                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
+              {/* 7. Personal & Spiritual Info (Job, Birth Date, Time in Country, Confession Father) */}
+              <div className="rounded-2xl border border-slate-200/90 bg-slate-50/60 p-4 space-y-4">
+                <p className="text-xs font-extrabold text-blue-950 flex items-center gap-1.5">
+                  <Briefcase className="w-4 h-4 text-blue-900" />
+                  <span>البيانات الشخصية والروحية للشاب</span>
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label
+                      htmlFor="youth-job"
+                      className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5"
+                    >
+                      <Briefcase className="w-3.5 h-3.5 text-slate-500" />
+                      <span>الوظيفة / بيشتغل إيه</span>
+                    </label>
+                    <input
+                      id="youth-job"
+                      type="text"
+                      value={job}
+                      onChange={(e) => setJob(e.target.value)}
+                      placeholder="مثال: مهندس، محاسب، مبيعات، طالب..."
+                      className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="youth-birth-date"
+                      className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5"
+                    >
+                      <Cake className="w-3.5 h-3.5 text-amber-600" />
+                      <span>تاريخ الميلاد (للتنبيه بأعياد الميلاد)</span>
+                    </label>
+                    <input
+                      id="youth-birth-date"
+                      type="date"
+                      value={birthDate}
+                      onChange={(e) => setBirthDate(e.target.value)}
+                      className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-code text-slate-900 focus:border-blue-900 focus:outline-none"
+                    />
                   </div>
                 </div>
 
                 <div>
                   <label
-                    htmlFor="youth-birth-date"
-                    className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-2"
+                    htmlFor="youth-time-in-country"
+                    className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5"
                   >
-                    <Cake className="w-3.5 h-3.5 text-amber-600" />
-                    <span>تاريخ الميلاد (لتذكير أعياد الميلاد)</span>
+                    <Clock className="w-3.5 h-3.5 text-slate-500" />
+                    <span>بقاله قد إيه في البلد</span>
+                  </label>
+                  <div className="flex flex-wrap gap-1.5 mb-2">
+                    {TIME_IN_COUNTRY_CHIPS.map((duration) => {
+                      const active = timeInCountry === duration;
+                      return (
+                        <button
+                          key={duration}
+                          type="button"
+                          onClick={() => setTimeInCountry(active ? '' : duration)}
+                          className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                            active
+                              ? 'border-blue-900 bg-blue-900 text-white'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          {duration}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    id="youth-time-in-country"
+                    type="text"
+                    value={timeInCountry}
+                    onChange={(e) => setTimeInCountry(e.target.value)}
+                    placeholder="اختر من الأعلى أو اكتب المدة (مثال: سنتين / 8 شهور)..."
+                    className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="youth-confession-father"
+                    className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5"
+                  >
+                    <UserCheck className="w-3.5 h-3.5 text-blue-900" />
+                    <span>أب الاعتراف</span>
                   </label>
                   <input
-                    id="youth-birth-date"
-                    type="date"
-                    value={birthDate}
-                    onChange={(e) => setBirthDate(e.target.value)}
-                    className="w-full min-h-[42px] rounded-xl border border-slate-300 px-3 text-sm font-code text-slate-900 focus:border-blue-900 focus:outline-none"
+                    id="youth-confession-father"
+                    type="text"
+                    value={confessionFather}
+                    onChange={(e) => setConfessionFather(e.target.value)}
+                    placeholder="مثال: أبونا يوحنا / أبونا بيشوي / لم يحدد بعد..."
+                    className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
                   />
+                </div>
+              </div>
+
+              {/* 8. Priority Level */}
+              <div>
+                <p className="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1.5">
+                  <Flag className="w-3.5 h-3.5 text-rose-600" />
+                  <span>مستوى أولوية المتابعة</span>
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    {
+                      key: 'normal' as YouthPriority,
+                      label: 'عادي',
+                      activeClass: 'border-blue-900 bg-blue-900 text-white',
+                    },
+                    {
+                      key: 'attention' as YouthPriority,
+                      label: 'اهتمام خاص',
+                      activeClass: 'border-amber-600 bg-amber-600 text-white',
+                    },
+                    {
+                      key: 'urgent' as YouthPriority,
+                      label: 'عاجل',
+                      activeClass: 'border-rose-700 bg-rose-700 text-white',
+                    },
+                  ].map((opt) => {
+                    const active = priority === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setPriority(opt.key)}
+                        className={`min-h-[42px] px-2 rounded-xl border text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+                          active
+                            ? opt.activeClass
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

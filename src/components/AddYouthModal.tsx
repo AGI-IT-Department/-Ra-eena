@@ -5,6 +5,7 @@ import {
   EMIRATE_CHIPS,
   IN_OUT_UAE_OPTIONS,
   RESIDENCY_OPTIONS,
+  TIME_IN_COUNTRY_CHIPS,
   YES_NO_OPTIONS,
   type YouthRecord,
 } from '../types/visitation';
@@ -58,6 +59,10 @@ export const AddYouthModal: React.FC<AddYouthModalProps> = ({
   const [absenceReason, setAbsenceReason] = useState('');
   const [residencyStatus, setResidencyStatus] = useState('');
   const [visitRequired, setVisitRequired] = useState('لا');
+  const [birthDate, setBirthDate] = useState('');
+  const [job, setJob] = useState('');
+  const [timeInCountry, setTimeInCountry] = useState('');
+  const [confessionFather, setConfessionFather] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
 
@@ -81,6 +86,10 @@ export const AddYouthModal: React.FC<AddYouthModalProps> = ({
     setAbsenceReason('');
     setResidencyStatus('');
     setVisitRequired('لا');
+    setBirthDate('');
+    setJob('');
+    setTimeInCountry('');
+    setConfessionFather('');
     setNotes('');
     setError('');
   }, [open, defaultServantName, servants, existingCodes]);
@@ -148,6 +157,10 @@ export const AddYouthModal: React.FC<AddYouthModalProps> = ({
       another_church: 'لا',
       residency_status: residencyStatus.trim(),
       visit_required: visitRequired.trim() || 'لا',
+      birth_date: birthDate.trim(),
+      job: job.trim(),
+      time_in_country: timeInCountry.trim(),
+      confession_father: confessionFather.trim(),
       notes: notes.trim(),
       is_latest_batch: true,
       call_history: [],
@@ -289,6 +302,86 @@ export const AddYouthModal: React.FC<AddYouthModalProps> = ({
               />
             </div>
           )}
+
+          {/* Personal & Spiritual Info (Job, Birth Date, Time in Country, Confession Father) */}
+          <div className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-3.5 space-y-3">
+            <p className="text-xs font-extrabold text-blue-950">البيانات الشخصية والروحية (اختياري)</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="add-youth-job" className="block text-xs font-bold text-slate-700 mb-1">
+                  الوظيفة / بيشتغل إيه
+                </label>
+                <input
+                  id="add-youth-job"
+                  type="text"
+                  value={job}
+                  onChange={(e) => setJob(e.target.value)}
+                  placeholder="مثال: مهندس، محاسب، مبيعات..."
+                  className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-900 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="add-youth-birth" className="block text-xs font-bold text-slate-700 mb-1">
+                  تاريخ الميلاد (لأعياد الميلاد)
+                </label>
+                <input
+                  id="add-youth-birth"
+                  type="date"
+                  value={birthDate}
+                  onChange={(e) => setBirthDate(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-code text-slate-900 focus:border-blue-900 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="add-youth-tenure" className="block text-xs font-bold text-slate-700 mb-1">
+                  بقاله قد إيه في البلد
+                </label>
+                <div className="flex flex-wrap gap-1 mb-1.5">
+                  {TIME_IN_COUNTRY_CHIPS.slice(0, 4).map((d) => {
+                    const active = timeInCountry === d;
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setTimeInCountry(active ? '' : d)}
+                        className={`min-h-[28px] px-2 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
+                          active
+                            ? 'border-blue-900 bg-blue-900 text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {d}
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  id="add-youth-tenure"
+                  type="text"
+                  value={timeInCountry}
+                  onChange={(e) => setTimeInCountry(e.target.value)}
+                  placeholder="مثال: سنتين / 6 شهور..."
+                  className="w-full min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-900 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="add-youth-confession" className="block text-xs font-bold text-slate-700 mb-1">
+                  أب الاعتراف
+                </label>
+                <input
+                  id="add-youth-confession"
+                  type="text"
+                  value={confessionFather}
+                  onChange={(e) => setConfessionFather(e.target.value)}
+                  placeholder="مثال: أبونا بيشوي / لم يحدد بعد"
+                  className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-900 focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
 
           {/* Absence & Attendance Optional Fields */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-slate-100">

@@ -26,6 +26,15 @@ HEADER_TO_KEY.set(normalizeHeader('الموبايل'), 'phone');
 HEADER_TO_KEY.set(normalizeHeader('الامارة والمنطقة'), 'emirate_area');
 HEADER_TO_KEY.set(normalizeHeader('اقامة أو زيارة'), 'residency_status');
 HEADER_TO_KEY.set(normalizeHeader('إقامة أو زيارة'), 'residency_status');
+HEADER_TO_KEY.set(normalizeHeader('العمل'), 'job');
+HEADER_TO_KEY.set(normalizeHeader('الشغل'), 'job');
+HEADER_TO_KEY.set(normalizeHeader('بيشتغل ايه'), 'job');
+HEADER_TO_KEY.set(normalizeHeader('عيد الميلاد'), 'birth_date');
+HEADER_TO_KEY.set(normalizeHeader('الميلاد'), 'birth_date');
+HEADER_TO_KEY.set(normalizeHeader('بقاله قد ايه في البلد'), 'time_in_country');
+HEADER_TO_KEY.set(normalizeHeader('المدة في البلد'), 'time_in_country');
+HEADER_TO_KEY.set(normalizeHeader('المدة في الامارات'), 'time_in_country');
+HEADER_TO_KEY.set(normalizeHeader('اب الاعتراف'), 'confession_father');
 
 function parseNum(val: unknown): number {
   if (val === null || val === undefined || val === '') return 0;
@@ -64,6 +73,10 @@ export interface ParsedExcelRow {
   residency_status: string;
   visit_required: string;
   notes: string;
+  job: string;
+  birth_date: string;
+  time_in_country: string;
+  confession_father: string;
 }
 
 export async function parseVisitationExcel(file: File): Promise<{
@@ -158,6 +171,10 @@ export async function parseVisitationExcel(file: File): Promise<{
       residency_status: parseStr(record.residency_status),
       visit_required: parseStr(record.visit_required),
       notes: parseStr(record.notes),
+      job: parseStr(record.job),
+      birth_date: parseStr(record.birth_date),
+      time_in_country: parseStr(record.time_in_country),
+      confession_father: parseStr(record.confession_father),
     });
   }
 
@@ -220,6 +237,10 @@ export function mergeRollingImport(
         residency_status: row.residency_status || existing.residency_status,
         visit_required: row.visit_required || existing.visit_required,
         notes: row.notes || existing.notes,
+        job: row.job || existing.job || '',
+        birth_date: row.birth_date || existing.birth_date || '',
+        time_in_country: row.time_in_country || existing.time_in_country || '',
+        confession_father: row.confession_father || existing.confession_father || '',
         call_history: existing.call_history || [],
         is_latest_batch: options.markAsLatest ? true : existing.is_latest_batch,
         updated_at: now,
@@ -290,6 +311,10 @@ export function exportVisitationExcel(records: YouthRecord[], filenamePrefix = '
     { wch: 16 }, // اقامة او زيارة
     { wch: 20 }, // زيارة مطلوبة للشاب
     { wch: 32 }, // ملاحظات
+    { wch: 20 }, // الوظيفة
+    { wch: 15 }, // تاريخ الميلاد
+    { wch: 20 }, // مدة التواجد في البلد
+    { wch: 20 }, // أب الاعتراف
   ];
 
   const workbook = XLSX.utils.book_new();
@@ -325,6 +350,10 @@ export function downloadExcelTemplate(): void {
     'اقامة او زيارة': 'إقامة',
     'زيارة مطلوبة للشاب': 'نعم',
     'ملاحظات': 'يفضل الاتصال بعد الساعة 7 مساءً',
+    'الوظيفة': 'مهندس مدني',
+    'تاريخ الميلاد': '1998-05-14',
+    'مدة التواجد في البلد': '1 - 3 سنوات',
+    'أب الاعتراف': 'أبونا بيشوي',
   };
 
   const worksheet = XLSX.utils.json_to_sheet([sampleRow], {

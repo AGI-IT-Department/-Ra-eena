@@ -283,6 +283,36 @@ export const YouthCard: React.FC<YouthCardProps> = ({
           </div>
         </dl>
 
+        {/* Personal & Spiritual Info (Job, Time in Country, Confession Father, Birthday) */}
+        {(record.job || record.time_in_country || record.confession_father || record.birth_date) && (
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 mt-2.5 pt-2.5 border-t border-slate-100 text-xs">
+            {record.job && (
+              <div>
+                <dt className="text-slate-400">الوظيفة</dt>
+                <dd className="text-slate-800 font-medium mt-0.5 truncate">{record.job}</dd>
+              </div>
+            )}
+            {record.time_in_country && (
+              <div>
+                <dt className="text-slate-400">في البلد منذ</dt>
+                <dd className="text-slate-800 font-medium mt-0.5 truncate">{record.time_in_country}</dd>
+              </div>
+            )}
+            {record.confession_father && (
+              <div>
+                <dt className="text-slate-400">أب الاعتراف</dt>
+                <dd className="text-slate-800 font-medium mt-0.5 truncate">{record.confession_father}</dd>
+              </div>
+            )}
+            {record.birth_date && (
+              <div>
+                <dt className="text-slate-400">تاريخ الميلاد</dt>
+                <dd className="text-slate-800 font-code mt-0.5 truncate">{record.birth_date}</dd>
+              </div>
+            )}
+          </dl>
+        )}
+
         {record.prayer_request && (
           <div className="mt-2.5 flex items-start gap-1.5 text-xs text-amber-900 bg-amber-50/70 rounded-xl px-3 py-2">
             <Heart className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />

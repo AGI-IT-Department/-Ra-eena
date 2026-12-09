@@ -27,7 +27,11 @@ interface ServantsTabProps {
   onUpdateServantPin: (servantName: string, newPin: string) => Promise<void>;
   onAddServant: (servantName: string, pin: string) => Promise<void>;
   onRemoveServant: (servantName: string) => Promise<void>;
-  onTransferServantYouth: (fromServant: string, toServant: string) => Promise<void>;
+  onTransferServantYouth: (
+    fromServant: string,
+    toServant: string,
+    youthCodes: string[]
+  ) => Promise<void>;
   onOpenAddYouthForServant: (servantName: string) => void;
   onSelectServantFilter: (servantName: string) => void;
 }
@@ -47,9 +51,11 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
   const [editingPins, setEditingPins] = useState<Record<string, string>>({});
   const [savedServant, setSavedServant] = useState<string | null>(null);
 
-  // Bulk transfer state
+  // Selective / Bulk transfer state
   const [transferSource, setTransferSource] = useState<string | null>(null);
   const [transferTarget, setTransferTarget] = useState('');
+  const [selectedYouthCodes, setSelectedYouthCodes] = useState<string[]>([]);
+  const [transferSearch, setTransferSearch] = useState('');
   const [transferring, setTransferring] = useState(false);
 
   // Manual Add Servant Form State
@@ -138,15 +144,23 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
 
   const handleConfirmTransfer = async (fromName: string) => {
     const target = transferTarget.trim();
-    if (!target || target === fromName) return;
+    if (!target || target === fromName || selectedYouthCodes.length === 0) return;
     setTransferring(true);
     try {
-      await onTransferServantYouth(fromName, target);
+      await onTransferServantYouth(fromName, target, selectedYouthCodes);
       setTransferSource(null);
       setTransferTarget('');
+      setSelectedYouthCodes([]);
+      setTransferSearch('');
     } finally {
       setTransferring(false);
     }
+  };
+
+  const toggleYouthSelection = (code: string) => {
+    setSelectedYouthCodes((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
+    );
   };
 
   return (
@@ -415,7 +429,7 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                     )}
                   </div>
 
-                  {/* Bulk Transfer All Youth from this Servant */}
+                  {/* Selective or Bulk Transfer Youth from this Servant */}
                   {servant.total > 0 && otherServants.length > 0 && (
                     <div className="pt-1">
                       {!isTransferOpen ? (
@@ -424,52 +438,160 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                           onClick={() => {
                             setTransferSource(servant.name);
                             setTransferTarget(otherServants[0] || '');
+                            setSelectedYouthCodes(servant.records.map((r) => r.youth_code));
+                            setTransferSearch('');
                           }}
-                          className="w-full min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 text-slate-600 hover:text-blue-900 hover:border-blue-900/30 hover:bg-slate-50 text-xs font-semibold transition-colors cursor-pointer"
+                          className="w-full min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 text-slate-700 hover:text-blue-900 hover:border-blue-900/30 hover:bg-slate-50 text-xs font-bold transition-colors px-3 cursor-pointer"
                         >
                           <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
-                          <span>نقل كل شباب الخادم ({servant.total}) لخادم آخر</span>
+                          <span>نقل شباب الخادم ({servant.total}) — الكل أو أسماء محددة</span>
                         </button>
-                      ) : (
-                        <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-3 space-y-2.5">
-                          <p className="text-xs font-bold text-amber-950">
-                            نقل جميع شباب «{servant.name}» ({servant.total} شاب) إلى:
-                          </p>
-                          <select
-                            value={transferTarget}
-                            onChange={(e) => setTransferTarget(e.target.value)}
-                            aria-label="اختيار الخادم البديل"
-                            className="w-full min-h-[42px] rounded-xl border border-amber-300 bg-white px-3 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none"
-                          >
-                            {otherServants.map((sName) => (
-                              <option key={sName} value={sName}>
-                                {sName}
-                              </option>
-                            ))}
-                          </select>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              disabled={transferring || !transferTarget}
-                              onClick={() => void handleConfirmTransfer(servant.name)}
-                              className="flex-1 min-h-[40px] rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 disabled:opacity-60 transition-colors cursor-pointer"
-                            >
-                              {transferring ? 'جاري النقل...' : 'تأكيد النقل الآن'}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={transferring}
-                              onClick={() => {
-                                setTransferSource(null);
-                                setTransferTarget('');
-                              }}
-                              className="min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                            >
-                              إلغاء
-                            </button>
+                      ) : (() => {
+                        const visibleTransferYouth = servant.records.filter((r) => {
+                          const q = transferSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            r.youth_name.toLowerCase().includes(q) ||
+                            r.youth_code.toLowerCase().includes(q)
+                          );
+                        });
+                        const allSelected = selectedYouthCodes.length === servant.records.length;
+
+                        return (
+                          <div className="rounded-xl border border-amber-300 bg-amber-50/75 p-3.5 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-xs font-extrabold text-amber-950">
+                                اختر الشباب المطلوب نقلهم من «{servant.name}»
+                              </p>
+                              <span className="text-[11px] font-bold text-amber-900 tabular-nums">
+                                محدد {selectedYouthCodes.length} من {servant.total}
+                              </span>
+                            </div>
+
+                            {/* Quick Select All / Deselect All */}
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedYouthCodes(servant.records.map((r) => r.youth_code))
+                                }
+                                className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                                  allSelected
+                                    ? 'bg-blue-900 text-white border-blue-900'
+                                    : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-100/60'
+                                }`}
+                              >
+                                تحديد الكل ({servant.total})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedYouthCodes([])}
+                                className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                                  selectedYouthCodes.length === 0
+                                    ? 'bg-slate-800 text-white border-slate-800'
+                                    : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-100/60'
+                                }`}
+                              >
+                                إلغاء التحديد (اختيار يدوي)
+                              </button>
+                            </div>
+
+                            {/* Optional Search inside youth list */}
+                            {servant.records.length > 5 && (
+                              <input
+                                type="search"
+                                value={transferSearch}
+                                onChange={(e) => setTransferSearch(e.target.value)}
+                                placeholder="ابحث باسم الشاب داخل القائمة..."
+                                className="w-full min-h-[36px] rounded-lg border border-amber-200 bg-white px-3 text-xs text-slate-900 focus:border-blue-900 focus:outline-none"
+                              />
+                            )}
+
+                            {/* Youth Selection Checklist */}
+                            <div className="max-h-48 overflow-y-auto rounded-xl border border-amber-200/90 bg-white divide-y divide-slate-100">
+                              {visibleTransferYouth.length === 0 ? (
+                                <p className="p-3 text-center text-xs text-slate-500">
+                                  لا توجد أسماء مطابقة للبحث
+                                </p>
+                              ) : (
+                                visibleTransferYouth.map((rec) => {
+                                  const checked = selectedYouthCodes.includes(rec.youth_code);
+                                  return (
+                                    <label
+                                      key={rec.youth_code}
+                                      className={`flex items-center justify-between gap-2 px-3 py-2.5 text-xs cursor-pointer transition-colors ${
+                                        checked ? 'bg-blue-900/5' : 'hover:bg-slate-50'
+                                      }`}
+                                    >
+                                      <span className="flex items-center gap-2.5 min-w-0">
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          onChange={() => toggleYouthSelection(rec.youth_code)}
+                                          className="w-4 h-4 rounded accent-blue-900 shrink-0 cursor-pointer"
+                                        />
+                                        <span className="font-bold text-slate-900 truncate">
+                                          {rec.youth_name}
+                                        </span>
+                                      </span>
+                                      <span className="font-code text-[11px] text-slate-500 shrink-0">
+                                        #{rec.youth_code}
+                                      </span>
+                                    </label>
+                                  );
+                                })
+                              )}
+                            </div>
+
+                            {/* Target Servant Dropdown */}
+                            <div className="space-y-1">
+                              <label className="block text-[11px] font-bold text-amber-950">
+                                نقل المحددين إلى الخادم:
+                              </label>
+                              <select
+                                value={transferTarget}
+                                onChange={(e) => setTransferTarget(e.target.value)}
+                                aria-label="اختيار الخادم البديل"
+                                className="w-full min-h-[42px] rounded-xl border border-amber-300 bg-white px-3 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none"
+                              >
+                                {otherServants.map((sName) => (
+                                  <option key={sName} value={sName}>
+                                    {sName}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={
+                                  transferring || !transferTarget || selectedYouthCodes.length === 0
+                                }
+                                onClick={() => void handleConfirmTransfer(servant.name)}
+                                className="flex-1 min-h-[40px] rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 disabled:opacity-50 transition-colors cursor-pointer"
+                              >
+                                {transferring
+                                  ? 'جاري النقل...'
+                                  : `تأكيد نقل (${selectedYouthCodes.length}) شاب الآن`}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={transferring}
+                                onClick={() => {
+                                  setTransferSource(null);
+                                  setTransferTarget('');
+                                  setSelectedYouthCodes([]);
+                                  setTransferSearch('');
+                                }}
+                                className="min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                              >
+                                إلغاء
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
                     </div>
                   )}
                 </div>

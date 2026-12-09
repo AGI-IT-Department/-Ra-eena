@@ -32,6 +32,9 @@ interface EmbeddedYouthMeta {
   visit_map_url?: string;
   priority?: 'normal' | 'attention' | 'urgent';
   birth_date?: string;
+  job?: string;
+  time_in_country?: string;
+  confession_father?: string;
   archive_status?: 'active' | 'pending_archive' | 'archived';
   archive_reason?: string;
   archive_requested_by?: string;
@@ -127,6 +130,9 @@ function sanitizeRecord(raw: Partial<YouthRecord>): YouthRecord {
         ? embeddedMeta.priority
         : 'normal',
     birth_date: String(raw.birth_date ?? embeddedMeta.birth_date ?? ''),
+    job: String(raw.job ?? embeddedMeta.job ?? ''),
+    time_in_country: String(raw.time_in_country ?? embeddedMeta.time_in_country ?? ''),
+    confession_father: String(raw.confession_father ?? embeddedMeta.confession_father ?? ''),
     archive_status:
       raw.archive_status === 'archived' ||
       raw.archive_status === 'pending_archive' ||
@@ -162,6 +168,9 @@ function serializeForSupabase(record: YouthRecord): Record<string, unknown> {
       clean.visit_map_url ||
       (clean.priority && clean.priority !== 'normal') ||
       clean.birth_date ||
+      clean.job ||
+      clean.time_in_country ||
+      clean.confession_father ||
       (clean.archive_status && clean.archive_status !== 'active') ||
       clean.archive_reason ||
       clean.archive_requested_by ||
@@ -179,6 +188,9 @@ function serializeForSupabase(record: YouthRecord): Record<string, unknown> {
       visit_map_url: clean.visit_map_url || '',
       priority: clean.priority || 'normal',
       birth_date: clean.birth_date || '',
+      job: clean.job || '',
+      time_in_country: clean.time_in_country || '',
+      confession_father: clean.confession_father || '',
       archive_status: clean.archive_status || 'active',
       archive_reason: clean.archive_reason || '',
       archive_requested_by: clean.archive_requested_by || '',
@@ -466,6 +478,35 @@ export const dataService = {
     const current = readLocalRecords();
     const updated = current.map((r) =>
       r.servant_name.trim() === cleanOld ? { ...r, servant_name: cleanNew, updated_at: now } : r
+    );
+    writeLocalRecords(updated);
+  },
+
+  async transferYouthToServant(youthCodes: string[], toServant: string): Promise<void> {
+    const cleanTarget = toServant.trim();
+    const cleanCodes = Array.from(new Set(youthCodes.map((c) => c.trim()).filter(Boolean)));
+    if (!cleanTarget || cleanCodes.length === 0) return;
+
+    const now = new Date().toISOString();
+    if (supabaseClient) {
+      const chunkSize = 200;
+      for (let i = 0; i < cleanCodes.length; i += chunkSize) {
+        const chunk = cleanCodes.slice(i, i + chunkSize);
+        const { error } = await supabaseClient
+          .from('youth_visitation')
+          .update({ servant_name: cleanTarget, updated_at: now })
+          .in('youth_code', chunk);
+        if (error) {
+          throw new Error(`تعذر نقل الشباب المحددين في Supabase: ${error.message}`);
+        }
+      }
+      return;
+    }
+
+    const codeSet = new Set(cleanCodes);
+    const current = readLocalRecords();
+    const updated = current.map((r) =>
+      codeSet.has(r.youth_code) ? { ...r, servant_name: cleanTarget, updated_at: now } : r
     );
     writeLocalRecords(updated);
   },

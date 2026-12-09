@@ -48,6 +48,9 @@ export interface YouthRecord {
   visit_map_url?: string;
   priority?: YouthPriority;
   birth_date?: string; // YYYY-MM-DD
+  job?: string;
+  time_in_country?: string;
+  confession_father?: string;
   archive_status?: ArchiveStatus;
   archive_reason?: string;
   archive_requested_by?: string;
@@ -118,6 +121,10 @@ export const EXCEL_COLUMNS: Array<{ key: keyof YouthRecord; header: string }> = 
   { key: 'residency_status', header: 'اقامة او زيارة' },
   { key: 'visit_required', header: 'زيارة مطلوبة للشاب' },
   { key: 'notes', header: 'ملاحظات' },
+  { key: 'job', header: 'الوظيفة' },
+  { key: 'birth_date', header: 'تاريخ الميلاد' },
+  { key: 'time_in_country', header: 'مدة التواجد في البلد' },
+  { key: 'confession_father', header: 'أب الاعتراف' },
 ];
 
 export const EMIRATE_CHIPS = [
@@ -137,6 +144,14 @@ export const ABSENCE_REASON_CHIPS = [
   'ظروف صحية',
   'كنيسة أخرى',
   'أخرى',
+] as const;
+
+export const TIME_IN_COUNTRY_CHIPS = [
+  'أقل من 6 شهور',
+  '6 شهور - سنة',
+  '1 - 3 سنوات',
+  '3 - 5 سنوات',
+  'أكثر من 5 سنوات',
 ] as const;
 
 export const IN_OUT_UAE_OPTIONS = ['داخل الإمارات', 'خارج الإمارات'] as const;
