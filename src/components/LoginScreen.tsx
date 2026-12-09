@@ -179,7 +179,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           {/* Compact Scripture Verse */}
           <blockquote className="w-full rounded-xl sm:rounded-2xl border-r-[3px] border-[#D4942A] bg-gradient-to-l from-amber-50/90 via-amber-50/40 to-white/70 px-3.5 py-2.5 sm:px-4 sm:py-3.5 mb-2.5 lg:mb-4 text-right shadow-[0_1px_2px_rgba(180,105,14,0.05)]">
             <p className="text-[12.5px] sm:text-[14.5px] lg:text-[15.5px] font-bold leading-[1.7] sm:leading-[1.85] text-[#8F560B]">
-              «أنا هو الراعي الصالح... أرعى غنمي وأربضها، وأطلب الضال، وأسترد المطرود، وأجبر
+              «أنا هو الراعي الصالح... أنا أرعى غنمي وأربضها، وأطلب الضال، وأسترد المطرود، وأجبر
               الكسير، وأعصب الجريح»
             </p>
             <footer className="mt-1 text-left text-[11px] sm:text-xs font-extrabold text-[#B87314]/90 tracking-wide">
