@@ -23,6 +23,8 @@ const LOCAL_SETTINGS_KEY = 'raeena_settings_v1';
 const META_ENTRY_MARKER = '__raeena_meta__';
 const TEMPLATES_SETTINGS_KEY = '__whatsapp_templates__';
 const PHONES_SETTINGS_KEY = '__servant_phones__';
+const ADMINS_SETTINGS_KEY = '__admin_accounts__';
+const DEFAULT_ADMIN_NAME = 'أمين الخدمة';
 
 interface EmbeddedYouthMeta {
   __raeena_meta__: true;
@@ -77,6 +79,7 @@ export const isSupabaseConfigured = Boolean(supabaseClient);
 
 const DEFAULT_SETTINGS: AppSettings = {
   admin_pin: '1234',
+  admin_accounts: { [DEFAULT_ADMIN_NAME]: '1234' },
   servant_pins: {},
   servant_phones: {},
   whatsapp_templates: DEFAULT_WHATSAPP_TEMPLATES,
@@ -232,6 +235,7 @@ function serializeForSupabase(record: YouthRecord): Record<string, unknown> {
 
 function unpackSettings(raw: {
   admin_pin?: unknown;
+  admin_accounts?: unknown;
   servant_pins?: unknown;
   servant_phones?: unknown;
   whatsapp_templates?: unknown;
@@ -246,6 +250,7 @@ function unpackSettings(raw: {
 
   const cleanPins: Record<string, string> = {};
   const cleanPhones: Record<string, string> = {};
+  const cleanAdmins: Record<string, string> = {};
   let templates: CustomWhatsAppTemplate[] = DEFAULT_WHATSAPP_TEMPLATES;
 
   const mergePhonesObject = (source: unknown) => {
@@ -255,6 +260,17 @@ function unpackSettings(raw: {
       const cleanPhone = normalizeUAEPhone(typeof phoneVal === 'string' ? phoneVal : String(phoneVal ?? ''));
       if (cleanName && cleanPhone) {
         cleanPhones[cleanName] = cleanPhone;
+      }
+    });
+  };
+
+  const mergeAdminsObject = (source: unknown) => {
+    if (!source || typeof source !== 'object') return;
+    Object.entries(source as Record<string, unknown>).forEach(([name, pinVal]) => {
+      const cleanName = name.trim();
+      const cleanPin = typeof pinVal === 'string' ? pinVal.trim() : String(pinVal ?? '').trim();
+      if (cleanName && cleanPin) {
+        cleanAdmins[cleanName] = cleanPin;
       }
     });
   };
@@ -283,6 +299,16 @@ function unpackSettings(raw: {
           // Ignore invalid JSON
         }
       }
+    } else if (key === ADMINS_SETTINGS_KEY) {
+      if (val && typeof val === 'object') {
+        mergeAdminsObject(val);
+      } else if (typeof val === 'string') {
+        try {
+          mergeAdminsObject(JSON.parse(val));
+        } catch {
+          // Ignore invalid JSON
+        }
+      }
     } else if (typeof val === 'string') {
       cleanPins[key] = val;
     }
@@ -290,6 +316,15 @@ function unpackSettings(raw: {
 
   if (raw.servant_phones && typeof raw.servant_phones === 'object') {
     mergePhonesObject(raw.servant_phones);
+  }
+
+  if (raw.admin_accounts && typeof raw.admin_accounts === 'object') {
+    mergeAdminsObject(raw.admin_accounts);
+  }
+
+  // Backward compatibility: ensure at least one admin account always exists
+  if (Object.keys(cleanAdmins).length === 0) {
+    cleanAdmins[DEFAULT_ADMIN_NAME] = adminPin;
   }
 
   if (Array.isArray(raw.whatsapp_templates) && raw.whatsapp_templates.length > 0) {
@@ -309,6 +344,7 @@ function unpackSettings(raw: {
 
   return {
     admin_pin: adminPin,
+    admin_accounts: cleanAdmins,
     servant_pins: cleanPins,
     servant_phones: cleanPhones,
     whatsapp_templates: templates,
@@ -472,9 +508,36 @@ export const dataService = {
       }
     });
 
+    const cleanAdmins: Record<string, string> = {};
+    Object.entries(settings.admin_accounts || {}).forEach(([name, pin]) => {
+      const cleanName = name.trim();
+      const cleanPin = String(pin ?? '').trim();
+      if (cleanName && cleanPin) {
+        cleanAdmins[cleanName] = cleanPin;
+      }
+    });
+    if (Object.keys(cleanAdmins).length === 0) {
+      cleanAdmins[DEFAULT_ADMIN_NAME] = settings.admin_pin || '1234';
+    }
+
+    const cleanServantPins: Record<string, string> = {};
+    Object.entries(settings.servant_pins || {}).forEach(([key, val]) => {
+      if (
+        key !== TEMPLATES_SETTINGS_KEY &&
+        key !== PHONES_SETTINGS_KEY &&
+        key !== ADMINS_SETTINGS_KEY &&
+        typeof val === 'string'
+      ) {
+        cleanServantPins[key] = val;
+      }
+    });
+
+    const primaryAdminPin = Object.values(cleanAdmins)[0] || settings.admin_pin || '1234';
+
     const cleanSettings: AppSettings = {
-      admin_pin: settings.admin_pin || '1234',
-      servant_pins: { ...settings.servant_pins },
+      admin_pin: primaryAdminPin,
+      admin_accounts: cleanAdmins,
+      servant_pins: cleanServantPins,
       servant_phones: cleanPhones,
       whatsapp_templates:
         settings.whatsapp_templates && settings.whatsapp_templates.length > 0
@@ -490,6 +553,7 @@ export const dataService = {
           ...cleanSettings.servant_pins,
           [TEMPLATES_SETTINGS_KEY]: cleanSettings.whatsapp_templates,
           [PHONES_SETTINGS_KEY]: cleanSettings.servant_phones,
+          [ADMINS_SETTINGS_KEY]: cleanSettings.admin_accounts,
         };
         await supabaseClient.from('raeena_settings').upsert(
           {

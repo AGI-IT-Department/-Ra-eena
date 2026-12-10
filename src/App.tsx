@@ -86,7 +86,13 @@ function readStoredSession(): AuthSession | null {
     const raw = localStorage.getItem(SESSION_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as AuthSession;
-    if (parsed.role === 'admin' || (parsed.role === 'servant' && parsed.servantName)) {
+    if (parsed.role === 'admin') {
+      return {
+        role: 'admin',
+        adminName: parsed.adminName?.trim() || 'أمين الخدمة',
+      };
+    }
+    if (parsed.role === 'servant' && parsed.servantName) {
       return parsed;
     }
     return null;
@@ -99,6 +105,7 @@ export default function App() {
   const [records, setRecords] = useState<YouthRecord[]>([]);
   const [settings, setSettings] = useState<AppSettings>({
     admin_pin: '1234',
+    admin_accounts: { 'أمين الخدمة': '1234' },
     servant_pins: {},
     servant_phones: {},
     whatsapp_templates: DEFAULT_WHATSAPP_TEMPLATES,
@@ -283,9 +290,12 @@ export default function App() {
   const hasPriorityArchiveAlerts =
     isAdminSession && todayAlerts.pendingArchiveRequests.length > 0;
 
+  const activeAdminName =
+    session?.role === 'admin' ? session.adminName?.trim() || 'أمين الخدمة' : 'أمين الخدمة';
+
   const notificationScopeKey = session
     ? session.role === 'admin'
-      ? 'admin'
+      ? `admin:${activeAdminName}`
       : session.servantName || 'servant'
     : '';
 
@@ -484,7 +494,7 @@ export default function App() {
           {
             date: nowIso,
             eventDate: today,
-            servant: 'أمين الخدمة',
+            servant: activeAdminName,
             type: 'note',
             note: `تمت الموافقة على نقل الشاب للأرشيف${record.archive_reason ? ` — السبب: ${record.archive_reason}` : ''}`,
           },
@@ -518,7 +528,7 @@ export default function App() {
           {
             date: nowIso,
             eventDate: today,
-            servant: 'أمين الخدمة',
+            servant: activeAdminName,
             type: 'note',
             note: 'تم رفض طلب الأرشفة وإبقاء الشاب في قائمة المتابعة النشطة',
           },
@@ -552,7 +562,7 @@ export default function App() {
           {
             date: nowIso,
             eventDate: today,
-            servant: 'أمين الخدمة',
+            servant: activeAdminName,
             type: 'note',
             note: 'تمت استعادة الشاب من الأرشيف إلى قائمة المتابعة النشطة',
           },
@@ -572,7 +582,7 @@ export default function App() {
 
   const handleLogWhatsAppSent = async (record: YouthRecord, templateTitle: string) => {
     const actor =
-      session?.role === 'servant' && session.servantName ? session.servantName : 'أمين الخدمة';
+      session?.role === 'servant' && session.servantName ? session.servantName : activeAdminName;
     const updated: YouthRecord = {
       ...record,
       call_history: [
@@ -790,11 +800,34 @@ export default function App() {
     showToast('تم حفظ قوالب رسائل واتساب بنجاح.');
   };
 
-  const handleUpdateAdminPin = async (newPin: string) => {
-    const nextSettings: AppSettings = { ...settings, admin_pin: newPin };
+  const handleUpdateAdminAccounts = async (
+    nextAccounts: Record<string, string>,
+    options?: { renamedFromTo?: { oldName: string; newName: string }; toastMessage?: string }
+  ) => {
+    const entries = Object.entries(nextAccounts);
+    const primaryPin = entries[0]?.[1] || settings.admin_pin || '1234';
+    const nextSettings: AppSettings = {
+      ...settings,
+      admin_pin: primaryPin,
+      admin_accounts: nextAccounts,
+    };
     const saved = await dataService.saveSettings(nextSettings);
     setSettings(saved);
-    showToast('تم تحديث الرقم السري لأمين الخدمة بنجاح.');
+
+    if (
+      options?.renamedFromTo &&
+      session?.role === 'admin' &&
+      activeAdminName === options.renamedFromTo.oldName
+    ) {
+      const nextSession: AuthSession = {
+        role: 'admin',
+        adminName: options.renamedFromTo.newName,
+      };
+      setSession(nextSession);
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
+    }
+
+    showToast(options?.toastMessage || 'تم تحديث حسابات أمناء الخدمة بنجاح.');
   };
 
   const handleResetSampleData = async () => {
@@ -829,7 +862,7 @@ export default function App() {
   }
 
   const isAdmin = session.role === 'admin';
-  const actorDisplayName = isAdmin ? 'أمين الخدمة' : session.servantName || 'خادم';
+  const actorDisplayName = isAdmin ? activeAdminName : session.servantName || 'خادم';
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
@@ -860,7 +893,7 @@ export default function App() {
                 راعِينا <span className="text-amber-600 font-bold text-sm">Ra&apos;eena</span>
               </p>
               <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                {isAdmin ? 'لوحة أمين الخدمة' : `الخادم: ${actorDisplayName}`}
+                {isAdmin ? `أمين الخدمة: ${actorDisplayName}` : `الخادم: ${actorDisplayName}`}
               </p>
             </div>
           </div>
@@ -1545,11 +1578,12 @@ export default function App() {
           {isAdmin && adminTab === 'settings' && (
             <SettingsTab
               settings={settings}
+              currentAdminName={activeAdminName}
               isOnlineDatabase={isOnlineDb}
               allRecords={records}
               allServants={distinctServants}
               busyArchiveCode={busyArchiveCode}
-              onUpdateAdminPin={handleUpdateAdminPin}
+              onUpdateAdminAccounts={handleUpdateAdminAccounts}
               onApplyImport={handleApplyImport}
               onRestoreArchived={handleRestoreArchived}
               onToast={showToast}

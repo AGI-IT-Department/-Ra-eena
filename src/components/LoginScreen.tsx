@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, KeyRound, Search, ShieldCheck, Users, X } from 'lucide-react';
+import { Check, ChevronDown, KeyRound, Search, ShieldCheck, Users, X } from 'lucide-react';
 import type { AppSettings, AuthSession } from '../types/visitation';
 import { normalizeDigits } from '../utils/helpers';
 import { RaeenaLogo } from './RaeenaLogo';
@@ -30,6 +30,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'servant' | 'admin'>('servant');
   const [servantNameInput, setServantNameInput] = useState('');
+  const [selectedAdminName, setSelectedAdminName] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [pin, setPin] = useState('');
@@ -37,6 +38,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   const comboRef = useRef<HTMLDivElement>(null);
   const pinInputRef = useRef<HTMLInputElement>(null);
+
+  const adminNames = useMemo(() => {
+    const names = Object.keys(settings.admin_accounts || {})
+      .map((n) => n.trim())
+      .filter(Boolean);
+    return names.length > 0 ? names : ['أمين الخدمة'];
+  }, [settings.admin_accounts]);
+
+  useEffect(() => {
+    if (adminNames.length === 1) {
+      setSelectedAdminName(adminNames[0]);
+    } else if (selectedAdminName && !adminNames.includes(selectedAdminName)) {
+      setSelectedAdminName('');
+    }
+  }, [adminNames, selectedAdminName]);
 
   const matchingServants = useMemo(() => {
     const q = normalizeArabicName(servantNameInput);
@@ -125,12 +141,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
       onLogin({ role: 'servant', servantName: matchedServant });
     } else {
-      const expectedAdminPin = settings.admin_pin || '1234';
-      if (normalizedPin !== expectedAdminPin) {
-        setError('الرقم السري لأمين الخدمة غير صحيح.');
+      const chosenAdmin =
+        selectedAdminName.trim() || (adminNames.length === 1 ? adminNames[0] : '');
+      if (!chosenAdmin) {
+        setError('يرجى اختيار اسم أمين الخدمة أولاً.');
         return;
       }
-      onLogin({ role: 'admin' });
+
+      const expectedAdminPin =
+        settings.admin_accounts?.[chosenAdmin] || settings.admin_pin || '1234';
+      if (normalizedPin !== expectedAdminPin) {
+        setError('اسم أمين الخدمة أو الرقم السري غير صحيح.');
+        return;
+      }
+      onLogin({ role: 'admin', adminName: chosenAdmin });
     }
   };
 
@@ -338,9 +362,46 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </div>
               )}
 
+              {activeTab === 'admin' && (
+                <div>
+                  <label
+                    htmlFor="admin-name-select"
+                    className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5"
+                  >
+                    اسم أمين الخدمة
+                  </label>
+                  <div className="relative">
+                    <select
+                      id="admin-name-select"
+                      value={selectedAdminName}
+                      onChange={(e) => {
+                        setSelectedAdminName(e.target.value);
+                        setError('');
+                        if (e.target.value) {
+                          setTimeout(() => pinInputRef.current?.focus(), 0);
+                        }
+                      }}
+                      required
+                      className="w-full min-h-[44px] sm:min-h-[48px] rounded-xl border border-slate-300 bg-white pr-11 pl-10 text-sm font-semibold text-slate-900 appearance-none focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15 cursor-pointer"
+                    >
+                      {adminNames.length > 1 && (
+                        <option value="">اختر اسمك من أمناء الخدمة...</option>
+                      )}
+                      {adminNames.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                    <ShieldCheck className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
+                    <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label htmlFor="pin-input" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
-                  {activeTab === 'servant' ? 'الرقم السري للخادم' : 'الرقم السري للإدارة'}
+                  {activeTab === 'servant' ? 'الرقم السري للخادم' : 'الرقم السري لأمين الخدمة'}
                 </label>
                 <div className="relative">
                   <input

@@ -61,6 +61,7 @@ export interface YouthRecord {
 
 export interface AppSettings {
   admin_pin: string;
+  admin_accounts: Record<string, string>;
   servant_pins: Record<string, string>;
   servant_phones: Record<string, string>;
   whatsapp_templates: CustomWhatsAppTemplate[];
@@ -70,6 +71,7 @@ export type UserRole = 'admin' | 'servant';
 
 export interface AuthSession {
   role: UserRole;
+  adminName?: string;
   servantName?: string;
 }
 

@@ -7,20 +7,39 @@ import {
   Download,
   FileSpreadsheet,
   KeyRound,
+  Pencil,
   RotateCcw,
+  ShieldCheck,
+  Trash2,
+  UserPlus,
+  X,
 } from 'lucide-react';
 import type { AppSettings, YouthRecord } from '../types/visitation';
 import { isArchivedRecord, normalizeDigits } from '../utils/helpers';
 import { exportArchivedYouthExcel } from '../utils/excel';
 import { ImportExportTab } from './ImportExportTab';
 
+function normalizeArabicKey(val: string): string {
+  return val
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .toLowerCase();
+}
+
 interface SettingsTabProps {
   settings: AppSettings;
+  currentAdminName: string;
   isOnlineDatabase: boolean;
   allRecords: YouthRecord[];
   allServants: string[];
   busyArchiveCode?: string | null;
-  onUpdateAdminPin: (newPin: string) => Promise<void>;
+  onUpdateAdminAccounts: (
+    nextAccounts: Record<string, string>,
+    options?: { renamedFromTo?: { oldName: string; newName: string }; toastMessage?: string }
+  ) => Promise<void>;
   onApplyImport: (
     mergedAll: YouthRecord[],
     upsertedRows: YouthRecord[],
@@ -87,19 +106,28 @@ const SettingsAccordion: React.FC<SettingsAccordionProps> = ({
 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
   settings,
+  currentAdminName,
   isOnlineDatabase,
   allRecords,
   allServants,
   busyArchiveCode = null,
-  onUpdateAdminPin,
+  onUpdateAdminAccounts,
   onApplyImport,
   onRestoreArchived,
   onToast,
   onResetSampleData,
 }) => {
-  const [newAdminPin, setNewAdminPin] = useState(settings.admin_pin || '1234');
-  const [pinSaved, setPinSaved] = useState(false);
-  const [pinError, setPinError] = useState('');
+  const [newAdminName, setNewAdminName] = useState('');
+  const [newAdminPin, setNewAdminPin] = useState('');
+  const [addAdminError, setAddAdminError] = useState('');
+
+  const [editingAdminName, setEditingAdminName] = useState<string | null>(null);
+  const [editNameDraft, setEditNameDraft] = useState('');
+  const [editPinDraft, setEditPinDraft] = useState('');
+  const [editAdminError, setEditAdminError] = useState('');
+
+  const [confirmDeleteAdmin, setConfirmDeleteAdmin] = useState<string | null>(null);
+  const [savingAdmins, setSavingAdmins] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
   // All cards collapsed by default
@@ -108,6 +136,16 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const toggleCard = (key: string) => {
     setOpenCards((prev) => ({ ...prev, [key]: !prev[key] }));
   };
+
+  const adminEntries = useMemo(() => {
+    const entries = Object.entries(settings.admin_accounts || {}).filter(
+      ([name, pin]) => name.trim() && String(pin).trim()
+    );
+    if (entries.length === 0) {
+      return [['أمين الخدمة', settings.admin_pin || '1234'] as [string, string]];
+    }
+    return entries;
+  }, [settings.admin_accounts, settings.admin_pin]);
 
   const archivedRecords = useMemo(() => {
     return allRecords
@@ -119,17 +157,114 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       );
   }, [allRecords]);
 
-  const handleSaveAdminPin = async (e: React.FormEvent) => {
+  const handleAddAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setPinError('');
-    const clean = normalizeDigits(newAdminPin).trim();
-    if (clean.length < 4) {
-      setPinError('يجب أن يتكون الرقم السري من 4 أرقام على الأقل.');
+    setAddAdminError('');
+
+    const cleanName = newAdminName.trim().replace(/\s+/g, ' ');
+    const cleanPin = normalizeDigits(newAdminPin).trim();
+
+    if (!cleanName) {
+      setAddAdminError('يرجى إدخال اسم أمين الخدمة.');
       return;
     }
-    await onUpdateAdminPin(clean);
-    setPinSaved(true);
-    setTimeout(() => setPinSaved(false), 2500);
+
+    const exists = adminEntries.some(
+      ([existingName]) => normalizeArabicKey(existingName) === normalizeArabicKey(cleanName)
+    );
+    if (exists) {
+      setAddAdminError('يوجد أمين خدمة مسجل بهذا الاسم بالفعل.');
+      return;
+    }
+
+    if (cleanPin.length < 4) {
+      setAddAdminError('يجب أن يتكون الرقم السري من 4 أرقام على الأقل.');
+      return;
+    }
+
+    setSavingAdmins(true);
+    try {
+      const nextAccounts: Record<string, string> = {
+        ...Object.fromEntries(adminEntries),
+        [cleanName]: cleanPin,
+      };
+      await onUpdateAdminAccounts(nextAccounts, {
+        toastMessage: `تمت إضافة أمين الخدمة «${cleanName}» بنجاح.`,
+      });
+      setNewAdminName('');
+      setNewAdminPin('');
+    } finally {
+      setSavingAdmins(false);
+    }
+  };
+
+  const handleStartEditAdmin = (name: string, pin: string) => {
+    setEditingAdminName(name);
+    setEditNameDraft(name);
+    setEditPinDraft(pin);
+    setEditAdminError('');
+    setConfirmDeleteAdmin(null);
+  };
+
+  const handleSaveEditAdmin = async (oldName: string) => {
+    setEditAdminError('');
+    const cleanName = editNameDraft.trim().replace(/\s+/g, ' ');
+    const cleanPin = normalizeDigits(editPinDraft).trim();
+
+    if (!cleanName) {
+      setEditAdminError('اسم أمين الخدمة لا يمكن أن يكون فارغاً.');
+      return;
+    }
+
+    const collision = adminEntries.some(
+      ([existingName]) =>
+        existingName !== oldName &&
+        normalizeArabicKey(existingName) === normalizeArabicKey(cleanName)
+    );
+    if (collision) {
+      setEditAdminError('يوجد أمين خدمة آخر مسجل بهذا الاسم بالفعل.');
+      return;
+    }
+
+    if (cleanPin.length < 4) {
+      setEditAdminError('يجب أن يتكون الرقم السري من 4 أرقام على الأقل.');
+      return;
+    }
+
+    setSavingAdmins(true);
+    try {
+      const nextAccounts = Object.fromEntries(
+        adminEntries.map(([name, pin]) =>
+          name === oldName ? [cleanName, cleanPin] : [name, pin]
+        )
+      );
+      await onUpdateAdminAccounts(nextAccounts, {
+        renamedFromTo: cleanName !== oldName ? { oldName, newName: cleanName } : undefined,
+        toastMessage: `تم تحديث بيانات أمين الخدمة «${cleanName}» بنجاح.`,
+      });
+      setEditingAdminName(null);
+    } finally {
+      setSavingAdmins(false);
+    }
+  };
+
+  const handleDeleteAdmin = async (targetName: string) => {
+    if (adminEntries.length <= 1 || targetName === currentAdminName) return;
+    setSavingAdmins(true);
+    try {
+      const nextAccounts = Object.fromEntries(
+        adminEntries.filter(([name]) => name !== targetName)
+      );
+      await onUpdateAdminAccounts(nextAccounts, {
+        toastMessage: `تم حذف حساب أمين الخدمة «${targetName}».`,
+      });
+      setConfirmDeleteAdmin(null);
+      if (editingAdminName === targetName) {
+        setEditingAdminName(null);
+      }
+    } finally {
+      setSavingAdmins(false);
+    }
   };
 
   return (
@@ -282,33 +417,220 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </div>
         </SettingsAccordion>
 
-        {/* 3. Admin PIN Card (Collapsed by default) */}
+        {/* 3. Multi-Admin Accounts & PINs Card (Collapsed by default) */}
         <SettingsAccordion
-          title="الرقم السري لأمين الخدمة"
-          subtitle="تعديل رمز الدخول لصلاحيات الإدارة"
-          icon={<KeyRound className="w-4 h-4 sm:w-5 sm:h-5" />}
+          title="حسابات أمناء الخدمة (الإدارة)"
+          subtitle="إضافة أكثر من أمين خدمة باسم ورقم سري خاص لكل منهم"
+          icon={<ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5" />}
+          badge={
+            <span className="font-code text-[11px] font-extrabold text-blue-900 bg-blue-50 border border-blue-200/80 px-2 py-0.5 rounded-lg whitespace-nowrap">
+              {adminEntries.length} أمين
+            </span>
+          }
           isOpen={Boolean(openCards.pin)}
           onToggle={() => toggleCard('pin')}
         >
-          <form onSubmit={handleSaveAdminPin} className="flex flex-col sm:flex-row gap-3">
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={8}
-              value={newAdminPin}
-              onChange={(e) => setNewAdminPin(e.target.value)}
-              dir="ltr"
-              className="flex-1 min-h-[46px] rounded-xl border border-slate-300 px-4 text-center font-code text-base font-bold tracking-[0.3em] text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
-            />
-            <button
-              type="submit"
-              className="min-h-[46px] px-6 rounded-xl bg-blue-900 text-white text-sm font-bold hover:bg-blue-800 transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+          <div className="space-y-4">
+            {/* Existing Admins List */}
+            <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 bg-white overflow-hidden">
+              {adminEntries.map(([adminName, adminPin]) => {
+                const isCurrent = adminName === currentAdminName;
+                const isEditing = editingAdminName === adminName;
+                const canDelete = adminEntries.length > 1 && !isCurrent;
+
+                return (
+                  <div key={adminName} className="p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+                            {adminName}
+                          </span>
+                          {isCurrent && (
+                            <span className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200/80 px-1.5 py-0.5 rounded-md whitespace-nowrap">
+                              الحالي
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
+                          <KeyRound className="w-3 h-3 text-slate-400 shrink-0" />
+                          <span>الرقم السري:</span>
+                          <span dir="ltr" className="font-code font-bold text-slate-700 tracking-wider">
+                            {adminPin}
+                          </span>
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {!isEditing ? (
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditAdmin(adminName, adminPin)}
+                            className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-blue-50 hover:text-blue-900 hover:border-blue-200 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5 shrink-0" />
+                            <span>تعديل</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setEditingAdminName(null)}
+                            className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5 shrink-0" />
+                            <span>إلغاء</span>
+                          </button>
+                        )}
+
+                        {canDelete && confirmDeleteAdmin !== adminName && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmDeleteAdmin(adminName);
+                              setEditingAdminName(null);
+                            }}
+                            aria-label={`حذف ${adminName}`}
+                            title="حذف أمين الخدمة"
+                            className="min-h-[34px] min-w-[34px] rounded-lg border border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100 flex items-center justify-center transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Inline Edit Panel */}
+                    {isEditing && (
+                      <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                              اسم أمين الخدمة
+                            </label>
+                            <input
+                              type="text"
+                              value={editNameDraft}
+                              onChange={(e) => setEditNameDraft(e.target.value)}
+                              className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                              الرقم السري (4 أرقام على الأقل)
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={8}
+                              dir="ltr"
+                              value={editPinDraft}
+                              onChange={(e) => setEditPinDraft(e.target.value)}
+                              className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-center font-code text-sm font-bold tracking-[0.25em] text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                            />
+                          </div>
+                        </div>
+                        {editAdminError && (
+                          <p className="text-[11px] font-semibold text-rose-700">{editAdminError}</p>
+                        )}
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingAdminName(null)}
+                            className="min-h-[36px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          >
+                            إلغاء
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingAdmins}
+                            onClick={() => void handleSaveEditAdmin(adminName)}
+                            className="min-h-[36px] px-4 rounded-lg bg-blue-900 text-white text-xs font-bold hover:bg-blue-800 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                            <span>حفظ التعديل</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Inline 2-step Delete Confirmation */}
+                    {confirmDeleteAdmin === adminName && (
+                      <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-rose-900">
+                          هل تريد حذف حساب «{adminName}» من الإدارة؟
+                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={savingAdmins}
+                            onClick={() => void handleDeleteAdmin(adminName)}
+                            className="min-h-[32px] px-3 rounded-lg bg-rose-700 text-white text-[11px] font-bold hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
+                          >
+                            تأكيد الحذف
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteAdmin(null)}
+                            className="min-h-[32px] px-3 rounded-lg border border-rose-200 bg-white text-[11px] font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          >
+                            إلغاء
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Add New Admin Form */}
+            <form
+              onSubmit={handleAddAdmin}
+              className="rounded-xl bg-slate-50/90 border border-slate-200/80 p-3.5 space-y-2.5"
             >
-              {pinSaved ? <Check className="w-4 h-4" /> : null}
-              <span>{pinSaved ? 'تم تحديث الرقم السري' : 'حفظ الرقم السري'}</span>
-            </button>
-          </form>
-          {pinError && <p className="text-xs text-rose-700 mt-2">{pinError}</p>}
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
+                <UserPlus className="w-4 h-4 text-blue-900 shrink-0" />
+                <span>إضافة أمين خدمة جديد</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                <input
+                  type="text"
+                  value={newAdminName}
+                  onChange={(e) => {
+                    setNewAdminName(e.target.value);
+                    setAddAdminError('');
+                  }}
+                  placeholder="اسم أمين الخدمة (مثال: مينا محسن)"
+                  className="sm:col-span-6 min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={8}
+                  dir="ltr"
+                  value={newAdminPin}
+                  onChange={(e) => {
+                    setNewAdminPin(e.target.value);
+                    setAddAdminError('');
+                  }}
+                  placeholder="الرقم السري (4+ أرقام)"
+                  className="sm:col-span-3 min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-center font-code text-sm font-bold tracking-[0.2em] text-slate-900 placeholder:tracking-normal placeholder:font-sans placeholder:font-medium placeholder:text-xs focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                />
+                <button
+                  type="submit"
+                  disabled={savingAdmins}
+                  className="sm:col-span-3 min-h-[42px] px-4 rounded-xl bg-blue-900 text-white text-xs sm:text-sm font-bold hover:bg-blue-800 disabled:opacity-50 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4 shrink-0" />
+                  <span>إضافة</span>
+                </button>
+              </div>
+              {addAdminError && (
+                <p className="text-[11px] font-semibold text-rose-700">{addAdminError}</p>
+              )}
+            </form>
+          </div>
         </SettingsAccordion>
 
         {/* 4. Reset Local Sample Data (Preview Mode Only, Collapsed by default) */}
