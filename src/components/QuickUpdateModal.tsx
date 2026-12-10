@@ -29,7 +29,6 @@ import {
   ABSENCE_REASON_CHIPS,
   ARCHIVE_REASON_CHIPS,
   EMIRATE_CHIPS,
-  IN_OUT_UAE_OPTIONS,
   RESIDENCY_OPTIONS,
   TIME_IN_COUNTRY_CHIPS,
   YES_NO_OPTIONS,
@@ -38,7 +37,11 @@ import {
   type YouthPriority,
   type YouthRecord,
 } from '../types/visitation';
-import { addDaysToToday, formatArabicDateTime, formatPhoneDisplay } from '../utils/helpers';
+import {
+  formatArabicDateTime,
+  formatPhoneDisplay,
+  normalizeUAEPhone,
+} from '../utils/helpers';
 
 export type YouthModalTab = 'details' | 'timeline';
 
@@ -159,8 +162,6 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
   onClose,
   onSave,
 }) => {
-  const [activeTab, setActiveTab] = useState<YouthModalTab>(initialTab);
-
   // Profile / Qualitative fields state
   const [assignedServant, setAssignedServant] = useState('');
   const [inOrOutUae, setInOrOutUae] = useState('');
@@ -181,7 +182,6 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
   const [timeInCountry, setTimeInCountry] = useState('');
   const [confessionFather, setConfessionFather] = useState('');
   const [notes, setNotes] = useState('');
-  const [quickSaveNote, setQuickSaveNote] = useState('');
 
   // Archive request / action state
   const [showArchiveForm, setShowArchiveForm] = useState(false);
@@ -199,7 +199,6 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
 
   useEffect(() => {
     if (!record) return;
-    setActiveTab(initialTab);
     setAssignedServant(record.servant_name || '');
     setInOrOutUae(record.in_or_out_uae || '');
     setEmirateArea(record.emirate_area || '');
@@ -217,7 +216,6 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
     setTimeInCountry(record.time_in_country || '');
     setConfessionFather(record.confession_father || '');
     setNotes(record.notes || '');
-    setQuickSaveNote('');
     setShowArchiveForm(false);
     setArchiveReasonDraft(record.archive_reason || '');
     setArchiveError('');
@@ -256,16 +254,30 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
   });
 
   const handleSelectEmirate = (emirate: string) => {
-    if (!emirateArea.trim()) {
+    setInOrOutUae('داخل الإمارات');
+    const trimmed = emirateArea.trim();
+    if (!trimmed || trimmed === 'خارج الإمارات') {
       setEmirateArea(emirate);
       return;
     }
-    const existingEmirate = EMIRATE_CHIPS.find((c) => emirateArea.startsWith(c));
+    const existingEmirate = EMIRATE_CHIPS.find((c) => trimmed.startsWith(c));
     if (existingEmirate) {
-      const rest = emirateArea.slice(existingEmirate.length).replace(/^\s*[-–]\s*/, '').trim();
+      const rest = trimmed.slice(existingEmirate.length).replace(/^\s*[-–]\s*/, '').trim();
       setEmirateArea(rest ? `${emirate} - ${rest}` : emirate);
     } else {
-      setEmirateArea(`${emirate} - ${emirateArea.trim()}`);
+      setEmirateArea(`${emirate} - ${trimmed}`);
+    }
+  };
+
+  const handleSelectOutsideUae = () => {
+    if (inOrOutUae === 'خارج الإمارات') {
+      setInOrOutUae('');
+      return;
+    }
+    setInOrOutUae('خارج الإمارات');
+    const trimmed = emirateArea.trim();
+    if (EMIRATE_CHIPS.some((c) => trimmed.startsWith(c))) {
+      setEmirateArea('');
     }
   };
 
@@ -298,8 +310,9 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
       servant: actorName,
       type: 'update',
       note:
-        quickSaveNote.trim() ||
-        (summaryPieces.length > 0 ? `تحديث بيانات: ${summaryPieces.join(' · ')}` : 'تم تحديث بيانات الشاب'),
+        summaryPieces.length > 0
+          ? `تحديث بيانات: ${summaryPieces.join(' · ')}`
+          : 'تم تحديث بيانات الشاب',
     };
 
     const updatedRecord: YouthRecord = {
@@ -327,11 +340,9 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
     };
 
     await onSave(updatedRecord, {
-      keepOpen: true,
-      toastMessage: `تم حفظ تحديث ${record.youth_name} وإضافته لسجل المتابعة.`,
+      keepOpen: false,
+      toastMessage: `تم حفظ تحديث بيانات ${record.youth_name} بنجاح.`,
     });
-    setQuickSaveNote('');
-    setActiveTab('timeline');
   };
 
   const handleRequestArchive = async () => {
@@ -508,10 +519,9 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
     };
 
     await onSave(updatedRecord, {
-      keepOpen: true,
+      keepOpen: false,
       toastMessage: `تم تسجيل تمام زيارة ${record.youth_name} وإضافتها للسجل.`,
     });
-    setActiveTab('timeline');
   };
 
   const handleAddFollowUpEntry = async (e: React.FormEvent) => {
@@ -576,110 +586,118 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
     });
   };
 
+  const normalizedPhone = normalizeUAEPhone(record.phone);
+  const absenceBadgeTone =
+    record.consecutive_absent >= 4
+      ? 'bg-rose-50 text-rose-700 border-rose-200/80'
+      : record.consecutive_absent >= 2
+      ? 'bg-amber-50 text-amber-800 border-amber-200/80'
+      : 'bg-emerald-50 text-emerald-700 border-emerald-200/80';
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-xs p-0 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-2xl max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+        className="w-full sm:max-w-2xl max-h-[93vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mt-3 sm:hidden" />
+        <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mt-2.5 sm:hidden" />
 
-        {/* Modal Header */}
-        <div className="px-5 pt-4 pb-3 border-b border-slate-200 space-y-3">
+        {/* Focused, Comfortable Modal Header (No inner tab switcher) */}
+        <div className="px-4 sm:px-5 pt-3.5 pb-3 border-b border-slate-200 bg-slate-50/70">
           <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">
-                ملف المخدوم — {record.youth_name}
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2">
-                <span className="font-code text-slate-700 font-semibold">#{record.youth_code}</span>
-                <span aria-hidden="true">·</span>
-                <span dir="ltr" className="font-code">
-                  {formatPhoneDisplay(record.phone)}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">
-                  {record.consecutive_absent > 0
-                    ? `انقطاع ${record.consecutive_absent} أسابيع`
-                    : 'منتظم'}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">حضور {record.attended_count}</span>
-              </p>
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                  initialTab === 'timeline'
+                    ? 'bg-amber-600/15 text-amber-700'
+                    : 'bg-blue-900/10 text-blue-900'
+                }`}
+              >
+                {initialTab === 'timeline' ? (
+                  <History className="w-5 h-5" />
+                ) : (
+                  <ClipboardEdit className="w-5 h-5" />
+                )}
+              </div>
+
+              <div className="min-w-0">
+                <p
+                  className={`text-[11px] font-bold leading-none ${
+                    initialTab === 'timeline' ? 'text-amber-700' : 'text-blue-900'
+                  }`}
+                >
+                  {initialTab === 'timeline' ? 'متابعة المخدوم وسجل الحضور' : 'تحديث بيانات المخدوم'}
+                </p>
+                <h3 className="text-base sm:text-lg font-extrabold text-slate-900 truncate mt-1 leading-snug">
+                  {record.youth_name}
+                </h3>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-xs">
+                  <span className="font-code text-slate-700 font-bold">#{record.youth_code}</span>
+                  {normalizedPhone && (
+                    <>
+                      <span aria-hidden="true" className="text-slate-300">·</span>
+                      <a
+                        href={`tel:${normalizedPhone}`}
+                        dir="ltr"
+                        className="font-code font-semibold text-blue-900 hover:underline inline-flex items-center gap-1"
+                      >
+                        {formatPhoneDisplay(record.phone)}
+                      </a>
+                    </>
+                  )}
+                  <span aria-hidden="true" className="text-slate-300">·</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold tabular-nums ${absenceBadgeTone}`}
+                  >
+                    {record.consecutive_absent > 0
+                      ? `انقطاع ${record.consecutive_absent} ${record.consecutive_absent === 1 ? 'أسبوع' : 'أسابيع'}`
+                      : 'منتظم'}
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                    حضور {record.attended_count}
+                  </span>
+                </div>
+              </div>
             </div>
+
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200/70 cursor-pointer shrink-0"
               aria-label="إغلاق"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
-
-          {/* 2-Tab Navigation inside Youth Profile */}
-          <div role="tablist" className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'details'}
-              onClick={() => setActiveTab('details')}
-              className={`min-h-[40px] flex items-center justify-center gap-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-                activeTab === 'details'
-                  ? 'bg-white text-blue-950 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <ClipboardEdit className="w-4 h-4 shrink-0" />
-              <span>تحديث البيانات</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'timeline'}
-              onClick={() => setActiveTab('timeline')}
-              className={`min-h-[40px] flex items-center justify-center gap-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-                activeTab === 'timeline'
-                  ? 'bg-white text-blue-950 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <History className="w-4 h-4 shrink-0" />
-              <span>سجل المتابعة والحضور</span>
-              <span className="font-code text-[11px] px-1.5 py-0.5 rounded-md bg-blue-900/10 text-blue-900 tabular-nums">
-                {historyList.length}
-              </span>
-            </button>
-          </div>
         </div>
 
-        {/* TAB 1: Profile, Follow-up Date, Home Visit Coordination & Prayer Request */}
-        {activeTab === 'details' && (
+        {/* MODE 1: Update Profile Details (Compact, Servant-Friendly Layout) */}
+        {initialTab === 'details' && (
           <>
             <form
               id="quick-update-form"
               onSubmit={handleSaveProfileDetails}
-              className="p-5 overflow-y-auto space-y-5 flex-1"
+              className="p-4 sm:p-5 overflow-y-auto space-y-3.5 flex-1"
             >
-              {/* Admin Only: Reassign Servant */}
+              {/* Admin Only: Compact Inline Reassign Servant */}
               {isAdmin && (
-                <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
+                <div className="rounded-xl bg-blue-50/60 border border-blue-200/70 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <label
                     htmlFor="reassign-servant-select"
-                    className="flex items-center gap-1.5 text-xs font-bold text-blue-950 mb-2"
+                    className="flex items-center gap-1.5 text-xs font-bold text-blue-950 whitespace-nowrap"
                   >
-                    <UserCheck className="w-4 h-4 text-blue-900" />
-                    <span>الخادم المسؤول (يمكن النقل لخادم آخر مباشرة)</span>
+                    <UserCheck className="w-4 h-4 text-blue-900 shrink-0" />
+                    <span>الخادم المسؤول</span>
                   </label>
-                  <div className="relative">
+                  <div className="relative sm:w-56">
                     <select
                       id="reassign-servant-select"
                       value={assignedServant}
                       onChange={(e) => setAssignedServant(e.target.value)}
-                      className="w-full min-h-[44px] appearance-none rounded-xl border border-slate-300 bg-white pr-3.5 pl-10 text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none"
+                      className="w-full min-h-[38px] appearance-none rounded-xl border border-slate-300 bg-white pr-3 pl-9 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none"
                     >
                       {!allServants.includes(assignedServant) && assignedServant && (
                         <option value={assignedServant}>{assignedServant}</option>
@@ -690,149 +708,22 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                         </option>
                       ))}
                     </select>
-                    <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+                    <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" />
                   </div>
                 </div>
               )}
 
-              {/* 1. Next Follow-up Reminder Date */}
-              <div>
-                <p className="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-amber-600" />
-                  <span>تاريخ المتابعة القادمة (تذكير للخادم)</span>
+              {/* CARD 1 (Topmost): Personal & Spiritual Info — with Residency first & inline inputs */}
+              <section className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-3.5 sm:p-4 space-y-2.5">
+                <p className="text-xs font-extrabold text-blue-950 flex items-center gap-1.5">
+                  <Briefcase className="w-4 h-4 text-blue-900 shrink-0" />
+                  <span>البيانات الشخصية والروحية للشاب</span>
                 </p>
-                <div className="flex flex-wrap items-center gap-1.5 mb-2">
-                  {[
-                    { label: 'غداً', date: addDaysToToday(1) },
-                    { label: 'بعد 3 أيام', date: addDaysToToday(3) },
-                    { label: 'الأسبوع القادم', date: addDaysToToday(7) },
-                  ].map((chip) => {
-                    const active = nextFollowUpDate === chip.date;
-                    return (
-                      <button
-                        key={chip.label}
-                        type="button"
-                        onClick={() => setNextFollowUpDate(active ? '' : chip.date)}
-                        className={`min-h-[34px] px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
-                          active
-                            ? 'border-amber-600 bg-amber-600 text-white'
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        {chip.label}
-                      </button>
-                    );
-                  })}
-                  {nextFollowUpDate && (
-                    <button
-                      type="button"
-                      onClick={() => setNextFollowUpDate('')}
-                      className="min-h-[34px] px-2.5 rounded-xl text-xs font-semibold text-slate-500 hover:text-rose-700 cursor-pointer"
-                    >
-                      مسح الموعد
-                    </button>
-                  )}
-                </div>
-                <input
-                  type="date"
-                  value={nextFollowUpDate}
-                  onChange={(e) => setNextFollowUpDate(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 text-sm font-code text-slate-900 focus:border-blue-900 focus:outline-none"
-                />
-              </div>
 
-              {/* 2. Inside or Outside UAE */}
-              <div>
-                <p className="text-xs font-bold text-slate-700 mb-2">داخل أو خارج الإمارات</p>
-                <div className="grid grid-cols-2 gap-2">
-                  {IN_OUT_UAE_OPTIONS.map((opt) => {
-                    const active = inOrOutUae === opt;
-                    return (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() => setInOrOutUae(active ? '' : opt)}
-                        className={`min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border text-sm font-bold transition-colors cursor-pointer ${
-                          active
-                            ? 'border-blue-900 bg-blue-900 text-white'
-                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
-                        }`}
-                      >
-                        {active && <Check className="w-4 h-4" />}
-                        <span>{opt}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 3. Emirate & Area Quick Chips + Text Input */}
-              <div>
-                <p className="text-xs font-bold text-slate-700 mb-2">الإمارة والمنطقة الحالية</p>
-                <div className="flex flex-wrap gap-1.5 mb-2.5">
-                  {EMIRATE_CHIPS.map((emirate) => {
-                    const active = emirateArea.startsWith(emirate);
-                    return (
-                      <button
-                        key={emirate}
-                        type="button"
-                        onClick={() => handleSelectEmirate(emirate)}
-                        className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
-                          active
-                            ? 'border-blue-900 bg-blue-900 text-white'
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        {emirate}
-                      </button>
-                    );
-                  })}
-                </div>
-                <input
-                  type="text"
-                  value={emirateArea}
-                  onChange={(e) => setEmirateArea(e.target.value)}
-                  placeholder="مثال: دبي - النهدة أو الشارقة - التعاون"
-                  className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
-                />
-              </div>
-
-              {/* 4. Absence Reason Quick Chips + Text Input */}
-              <div>
-                <p className="text-xs font-bold text-slate-700 mb-2">سبب الغياب</p>
-                <div className="flex flex-wrap gap-1.5 mb-2.5">
-                  {ABSENCE_REASON_CHIPS.map((reason) => {
-                    const active = absenceReason === reason;
-                    return (
-                      <button
-                        key={reason}
-                        type="button"
-                        onClick={() => setAbsenceReason(active ? '' : reason)}
-                        className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
-                          active
-                            ? 'border-amber-600 bg-amber-600 text-white'
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        {reason}
-                      </button>
-                    );
-                  })}
-                </div>
-                <input
-                  type="text"
-                  value={absenceReason}
-                  onChange={(e) => setAbsenceReason(e.target.value)}
-                  placeholder="اختر من الأعلى أو اكتب السبب بالتفصيل..."
-                  className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
-                />
-              </div>
-
-              {/* 5. Residency & Visit Required */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <p className="text-xs font-bold text-slate-700 mb-2">اقامة او زيارة</p>
-                  <div className="grid grid-cols-2 gap-2">
+                {/* First item: Residency or Visit (inline) */}
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/70">
+                  <span className="text-xs font-bold text-slate-800 whitespace-nowrap">إقامة أو زيارة</span>
+                  <div className="flex items-center gap-1.5">
                     {RESIDENCY_OPTIONS.map((opt) => {
                       const active = residencyStatus === opt;
                       return (
@@ -840,10 +731,10 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                           key={opt}
                           type="button"
                           onClick={() => setResidencyStatus(active ? '' : opt)}
-                          className={`min-h-[44px] rounded-xl border text-sm font-bold transition-colors cursor-pointer ${
+                          className={`min-h-[32px] min-w-[66px] px-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
                             active
                               ? 'border-blue-900 bg-blue-900 text-white'
-                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
                           }`}
                         >
                           {opt}
@@ -853,330 +744,431 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                   </div>
                 </div>
 
-                <div>
-                  <p className="text-xs font-bold text-slate-700 mb-2">زيارة مطلوبة للشاب</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {YES_NO_OPTIONS.map((opt) => {
-                      const active = visitRequired === opt;
-                      return (
-                        <button
-                          key={opt}
-                          type="button"
-                          onClick={() => setVisitRequired(opt)}
-                          className={`min-h-[44px] rounded-xl border text-sm font-bold transition-colors cursor-pointer ${
-                            active
-                              ? opt === 'نعم'
-                                ? 'border-rose-700 bg-rose-700 text-white'
-                                : 'border-blue-900 bg-blue-900 text-white'
-                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
-                          }`}
-                        >
-                          {opt}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              {/* Home Visit Coordination Details (when Visit Required === 'نعم') */}
-              {visitRequired === 'نعم' && (
-                <div className="rounded-2xl bg-rose-50/60 border border-rose-200/80 p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <p className="text-xs font-bold text-rose-900 flex items-center gap-1.5">
-                      <Home className="w-4 h-4" />
-                      <span>تنسيق الزيارة المنزلية</span>
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => void handleMarkVisitCompleted()}
-                      disabled={saving}
-                      className="min-h-[34px] px-3 rounded-lg bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 flex items-center gap-1.5 transition-colors cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>تمت الزيارة الآن</span>
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="visit-date" className="block text-[11px] font-semibold text-rose-900 mb-1">
-                        موعد الزيارة المقترح
-                      </label>
-                      <input
-                        id="visit-date"
-                        type="date"
-                        value={visitDate}
-                        onChange={(e) => setVisitDate(e.target.value)}
-                        className="w-full min-h-[40px] rounded-xl border border-rose-200 bg-white px-3 text-xs font-code text-slate-900 focus:border-blue-900 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="visit-companion" className="block text-[11px] font-semibold text-rose-900 mb-1">
-                        الخادم المرافق في الزيارة
-                      </label>
-                      <input
-                        id="visit-companion"
-                        type="text"
-                        value={visitCompanion}
-                        onChange={(e) => setVisitCompanion(e.target.value)}
-                        placeholder="مثال: بيشوي عادل أو أبونا..."
-                        className="w-full min-h-[40px] rounded-xl border border-rose-200 bg-white px-3 text-xs sm:text-sm text-slate-900 focus:border-blue-900 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="visit-map-url" className="flex items-center gap-1 text-[11px] font-semibold text-rose-900 mb-1">
-                      <MapPin className="w-3.5 h-3.5" />
-                      <span>رابط الموقع على خرائط جوجل (Google Maps)</span>
-                    </label>
-                    <input
-                      id="visit-map-url"
-                      type="url"
-                      dir="ltr"
-                      value={visitMapUrl}
-                      onChange={(e) => setVisitMapUrl(e.target.value)}
-                      placeholder="https://maps.app.goo.gl/..."
-                      className="w-full min-h-[40px] rounded-xl border border-rose-200 bg-white px-3 text-xs font-code text-slate-900 focus:border-blue-900 focus:outline-none"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* 6. Another Church */}
-              <div>
-                <p className="text-xs font-bold text-slate-700 mb-2">كنيسة أخرى</p>
-                <div className="grid grid-cols-2 gap-2 mb-2.5">
-                  {YES_NO_OPTIONS.map((opt) => {
-                    const active = anotherChurchChoice === opt;
-                    return (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() => {
-                          const next = active ? '' : opt;
-                          setAnotherChurchChoice(next);
-                          if (next !== 'نعم') setAnotherChurchName('');
-                        }}
-                        className={`min-h-[44px] rounded-xl border text-sm font-bold transition-colors cursor-pointer ${
-                          active
-                            ? 'border-blue-900 bg-blue-900 text-white'
-                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
-                        }`}
-                      >
-                        {opt}
-                      </button>
-                    );
-                  })}
-                </div>
-                {anotherChurchChoice === 'نعم' && (
-                  <input
-                    type="text"
-                    value={anotherChurchName}
-                    onChange={(e) => setAnotherChurchName(e.target.value)}
-                    placeholder="اكتب اسم الكنيسة الأخرى..."
-                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
-                  />
-                )}
-              </div>
-
-              {/* 7. Personal & Spiritual Info (Job, Birth Date, Time in Country, Confession Father) */}
-              <div className="rounded-2xl border border-slate-200/90 bg-slate-50/60 p-4 space-y-4">
-                <p className="text-xs font-extrabold text-blue-950 flex items-center gap-1.5">
-                  <Briefcase className="w-4 h-4 text-blue-900" />
-                  <span>البيانات الشخصية والروحية للشاب</span>
-                </p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
+                {/* Inline compact rows: Job, Birth Date, Confession Father, Time in Country */}
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2.5">
                     <label
                       htmlFor="youth-job"
-                      className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5"
+                      className="w-24 sm:w-28 shrink-0 flex items-center gap-1 text-xs font-bold text-slate-700 whitespace-nowrap"
                     >
-                      <Briefcase className="w-3.5 h-3.5 text-slate-500" />
-                      <span>الوظيفة / بيشتغل إيه</span>
+                      <Briefcase className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <span>الوظيفة</span>
                     </label>
                     <input
                       id="youth-job"
                       type="text"
                       value={job}
                       onChange={(e) => setJob(e.target.value)}
-                      placeholder="مثال: مهندس، محاسب، مبيعات، طالب..."
-                      className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                      placeholder="مهندس، محاسب، مبيعات..."
+                      className="flex-1 min-w-0 min-h-[36px] rounded-xl border border-slate-300 bg-white px-3 text-xs sm:text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
                     />
                   </div>
 
-                  <div>
+                  <div className="flex items-center gap-2.5">
                     <label
                       htmlFor="youth-birth-date"
-                      className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5"
+                      className="w-24 sm:w-28 shrink-0 flex items-center gap-1 text-xs font-bold text-slate-700 whitespace-nowrap"
                     >
-                      <Cake className="w-3.5 h-3.5 text-amber-600" />
-                      <span>تاريخ الميلاد (للتنبيه بأعياد الميلاد)</span>
+                      <Cake className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>تاريخ الميلاد</span>
                     </label>
                     <input
                       id="youth-birth-date"
                       type="date"
                       value={birthDate}
                       onChange={(e) => setBirthDate(e.target.value)}
-                      className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-code text-slate-900 focus:border-blue-900 focus:outline-none"
+                      className="flex-1 min-w-0 min-h-[36px] rounded-xl border border-slate-300 bg-white px-3 text-xs sm:text-sm font-code text-slate-900 focus:border-blue-900 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <label
+                      htmlFor="youth-confession-father"
+                      className="w-24 sm:w-28 shrink-0 flex items-center gap-1 text-xs font-bold text-slate-700 whitespace-nowrap"
+                    >
+                      <UserCheck className="w-3.5 h-3.5 text-blue-900 shrink-0" />
+                      <span>أب الاعتراف</span>
+                    </label>
+                    <input
+                      id="youth-confession-father"
+                      type="text"
+                      value={confessionFather}
+                      onChange={(e) => setConfessionFather(e.target.value)}
+                      placeholder="أبونا يوحنا / أبونا بيشوي..."
+                      className="flex-1 min-w-0 min-h-[36px] rounded-xl border border-slate-300 bg-white px-3 text-xs sm:text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <label
+                      htmlFor="youth-time-in-country"
+                      className="w-24 sm:w-28 shrink-0 flex items-center gap-1 text-xs font-bold text-slate-700 whitespace-nowrap"
+                    >
+                      <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <span>المدة في البلد</span>
+                    </label>
+                    <input
+                      id="youth-time-in-country"
+                      type="text"
+                      value={timeInCountry}
+                      onChange={(e) => setTimeInCountry(e.target.value)}
+                      placeholder="اختر أدناه أو اكتب المدة..."
+                      className="flex-1 min-w-0 min-h-[36px] rounded-xl border border-slate-300 bg-white px-3 text-xs sm:text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
                     />
                   </div>
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="youth-time-in-country"
-                    className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5"
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {TIME_IN_COUNTRY_CHIPS.map((duration) => {
+                    const active = timeInCountry === duration;
+                    return (
+                      <button
+                        key={duration}
+                        type="button"
+                        onClick={() => setTimeInCountry(active ? '' : duration)}
+                        className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
+                          active
+                            ? 'border-blue-900 bg-blue-900 text-white'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {duration}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* CARD 2: Location (7 Emirates + Outside UAE chip) */}
+              <section className="rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 space-y-2">
+                <span className="text-xs font-bold text-slate-800 block">الإمارة والمنطقة الحالية</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {EMIRATE_CHIPS.map((emirate) => {
+                    const active = inOrOutUae !== 'خارج الإمارات' && emirateArea.startsWith(emirate);
+                    return (
+                      <button
+                        key={emirate}
+                        type="button"
+                        onClick={() => handleSelectEmirate(emirate)}
+                        className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
+                          active
+                            ? 'border-blue-900 bg-blue-900 text-white'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {emirate}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={handleSelectOutsideUae}
+                    className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
+                      inOrOutUae === 'خارج الإمارات'
+                        ? 'border-amber-600 bg-amber-600 text-white'
+                        : 'border-amber-200 bg-amber-50/70 text-amber-900 hover:bg-amber-100/70'
+                    }`}
                   >
-                    <Clock className="w-3.5 h-3.5 text-slate-500" />
-                    <span>بقاله قد إيه في البلد</span>
-                  </label>
-                  <div className="flex flex-wrap gap-1.5 mb-2">
-                    {TIME_IN_COUNTRY_CHIPS.map((duration) => {
-                      const active = timeInCountry === duration;
+                    خارج الإمارات
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={emirateArea}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setEmirateArea(val);
+                    if (EMIRATE_CHIPS.some((c) => val.trim().startsWith(c))) {
+                      setInOrOutUae('داخل الإمارات');
+                    }
+                  }}
+                  placeholder={
+                    inOrOutUae === 'خارج الإمارات'
+                      ? 'اكتب الدولة أو المدينة (مثال: مصر - القاهرة)...'
+                      : 'مثال: دبي - النهدة أو الشارقة - التعاون'
+                  }
+                  className="w-full min-h-[36px] rounded-xl border border-slate-300 px-3 text-xs sm:text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                />
+              </section>
+
+              {/* CARD 3: Absence, Another Church, Home Visit, Priority & Reminder */}
+              <section className="rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 divide-y divide-slate-100">
+                {/* Absence Reason */}
+                <div className="pb-2.5 space-y-2">
+                  <span className="text-xs font-bold text-slate-800 block">سبب الغياب</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ABSENCE_REASON_CHIPS.map((reason) => {
+                      const active = absenceReason === reason;
                       return (
                         <button
-                          key={duration}
+                          key={reason}
                           type="button"
-                          onClick={() => setTimeInCountry(active ? '' : duration)}
-                          className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                          onClick={() => setAbsenceReason(active ? '' : reason)}
+                          className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
                             active
-                              ? 'border-blue-900 bg-blue-900 text-white'
-                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              ? 'border-amber-600 bg-amber-600 text-white'
+                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                           }`}
                         >
-                          {duration}
+                          {reason}
                         </button>
                       );
                     })}
                   </div>
                   <input
-                    id="youth-time-in-country"
                     type="text"
-                    value={timeInCountry}
-                    onChange={(e) => setTimeInCountry(e.target.value)}
-                    placeholder="اختر من الأعلى أو اكتب المدة (مثال: سنتين / 8 شهور)..."
-                    className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                    value={absenceReason}
+                    onChange={(e) => setAbsenceReason(e.target.value)}
+                    placeholder="اختر من الأعلى أو اكتب السبب بالتفصيل..."
+                    className="w-full min-h-[36px] rounded-xl border border-slate-300 px-3 text-xs sm:text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
                   />
                 </div>
 
+                {/* Inline Row: Another Church */}
+                <div className="py-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-800 whitespace-nowrap">كنيسة أخرى</span>
+                    <div className="flex items-center gap-1.5">
+                      {YES_NO_OPTIONS.map((opt) => {
+                        const active = anotherChurchChoice === opt;
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => {
+                              const next = active ? '' : opt;
+                              setAnotherChurchChoice(next);
+                              if (next !== 'نعم') setAnotherChurchName('');
+                            }}
+                            className={`min-h-[32px] min-w-[58px] px-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                              active
+                                ? 'border-blue-900 bg-blue-900 text-white'
+                                : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
+                            }`}
+                          >
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  {anotherChurchChoice === 'نعم' && (
+                    <input
+                      type="text"
+                      value={anotherChurchName}
+                      onChange={(e) => setAnotherChurchName(e.target.value)}
+                      placeholder="اكتب اسم الكنيسة الأخرى..."
+                      className="w-full min-h-[36px] rounded-xl border border-slate-300 px-3 text-xs sm:text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                    />
+                  )}
+                </div>
+
+                {/* Inline Row: Visit Required + Conditional Coordination Panel */}
+                <div className="py-2.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-800 whitespace-nowrap">هل مطلوب زيارة افتقاد؟</span>
+                    <div className="flex items-center gap-1.5">
+                      {YES_NO_OPTIONS.map((opt) => {
+                        const active = visitRequired === opt;
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => setVisitRequired(opt)}
+                            className={`min-h-[32px] min-w-[58px] px-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                              active
+                                ? opt === 'نعم'
+                                  ? 'border-rose-700 bg-rose-700 text-white'
+                                  : 'border-blue-900 bg-blue-900 text-white'
+                                : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
+                            }`}
+                          >
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {visitRequired === 'نعم' && (
+                    <div className="rounded-xl bg-rose-50/60 border border-rose-200/80 p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <p className="text-xs font-bold text-rose-900 flex items-center gap-1.5">
+                          <Home className="w-3.5 h-3.5" />
+                          <span>تنسيق الزيارة المنزلية</span>
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void handleMarkVisitCompleted()}
+                          disabled={saving}
+                          className="min-h-[32px] px-2.5 rounded-lg bg-emerald-700 text-white text-[11px] font-bold hover:bg-emerald-800 flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>تمت الزيارة الآن</span>
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label htmlFor="visit-date" className="block text-[11px] font-semibold text-rose-900 mb-1">
+                            موعد الزيارة المقترح
+                          </label>
+                          <input
+                            id="visit-date"
+                            type="date"
+                            value={visitDate}
+                            onChange={(e) => setVisitDate(e.target.value)}
+                            className="w-full min-h-[36px] rounded-xl border border-rose-200 bg-white px-2.5 text-xs font-code text-slate-900 focus:border-blue-900 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="visit-companion" className="block text-[11px] font-semibold text-rose-900 mb-1">
+                            الخادم المرافق
+                          </label>
+                          <input
+                            id="visit-companion"
+                            type="text"
+                            value={visitCompanion}
+                            onChange={(e) => setVisitCompanion(e.target.value)}
+                            placeholder="بيشوي عادل أو أبونا..."
+                            className="w-full min-h-[36px] rounded-xl border border-rose-200 bg-white px-2.5 text-xs text-slate-900 focus:border-blue-900 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="visit-map-url" className="flex items-center gap-1 text-[11px] font-semibold text-rose-900 mb-1">
+                          <MapPin className="w-3.5 h-3.5" />
+                          <span>رابط خرائط جوجل</span>
+                        </label>
+                        <input
+                          id="visit-map-url"
+                          type="url"
+                          dir="ltr"
+                          value={visitMapUrl}
+                          onChange={(e) => setVisitMapUrl(e.target.value)}
+                          placeholder="https://maps.app.goo.gl/..."
+                          className="w-full min-h-[36px] rounded-xl border border-rose-200 bg-white px-2.5 text-xs font-code text-slate-900 focus:border-blue-900 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Single-Line Row: Priority Level */}
+                <div className="py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1 whitespace-nowrap shrink-0">
+                    <Flag className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                    <span>أولوية المتابعة</span>
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {[
+                      {
+                        key: 'normal' as YouthPriority,
+                        label: 'عادي',
+                        activeClass: 'border-blue-900 bg-blue-900 text-white',
+                      },
+                      {
+                        key: 'attention' as YouthPriority,
+                        label: 'اهتمام خاص',
+                        activeClass: 'border-amber-600 bg-amber-600 text-white',
+                      },
+                      {
+                        key: 'urgent' as YouthPriority,
+                        label: 'عاجل',
+                        activeClass: 'border-rose-700 bg-rose-700 text-white',
+                      },
+                    ].map((opt) => {
+                      const active = priority === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => setPriority(opt.key)}
+                          className={`min-h-[32px] px-2 sm:px-2.5 rounded-lg border text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                            active
+                              ? opt.activeClass
+                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Single-Line Row: Next Follow-up Reminder Date (date picker only, no quick chips) */}
+                <div className="pt-2.5 flex items-center justify-between gap-2.5">
+                  <label
+                    htmlFor="next-followup-date"
+                    className="text-xs font-bold text-slate-800 flex items-center gap-1 whitespace-nowrap shrink-0"
+                  >
+                    <Calendar className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>تذكير المتابعة</span>
+                  </label>
+                  <div className="flex items-center gap-1.5 flex-1 min-w-0 max-w-[220px]">
+                    <input
+                      id="next-followup-date"
+                      type="date"
+                      value={nextFollowUpDate}
+                      onChange={(e) => setNextFollowUpDate(e.target.value)}
+                      className="flex-1 min-w-0 min-h-[34px] rounded-xl border border-slate-300 px-2.5 text-xs font-code text-slate-900 focus:border-blue-900 focus:outline-none"
+                    />
+                    {nextFollowUpDate && (
+                      <button
+                        type="button"
+                        onClick={() => setNextFollowUpDate('')}
+                        aria-label="مسح التاريخ"
+                        title="مسح التاريخ"
+                        className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50 cursor-pointer shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              {/* CARD 4: Prayer Request & Update Notes */}
+              <section className="rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 space-y-3">
                 <div>
                   <label
-                    htmlFor="youth-confession-father"
-                    className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5"
+                    htmlFor="youth-prayer-request"
+                    className="flex items-center gap-1.5 text-xs font-bold text-slate-800 mb-1"
                   >
-                    <UserCheck className="w-3.5 h-3.5 text-blue-900" />
-                    <span>أب الاعتراف</span>
+                    <Heart className="w-3.5 h-3.5 text-amber-600" />
+                    <span>طلبة صلاة خاصة بالشاب (اختياري)</span>
                   </label>
                   <input
-                    id="youth-confession-father"
+                    id="youth-prayer-request"
                     type="text"
-                    value={confessionFather}
-                    onChange={(e) => setConfessionFather(e.target.value)}
-                    placeholder="مثال: أبونا يوحنا / أبونا بيشوي / لم يحدد بعد..."
-                    className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                    value={prayerRequest}
+                    onChange={(e) => setPrayerRequest(e.target.value)}
+                    placeholder="صلاة لأجل الشفاء / توفيق في عمل جديد / امتحانات..."
+                    className="w-full min-h-[36px] rounded-xl border border-slate-300 px-3 text-xs sm:text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
                   />
                 </div>
-              </div>
 
-              {/* 8. Priority Level */}
-              <div>
-                <p className="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1.5">
-                  <Flag className="w-3.5 h-3.5 text-rose-600" />
-                  <span>مستوى أولوية المتابعة</span>
-                </p>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    {
-                      key: 'normal' as YouthPriority,
-                      label: 'عادي',
-                      activeClass: 'border-blue-900 bg-blue-900 text-white',
-                    },
-                    {
-                      key: 'attention' as YouthPriority,
-                      label: 'اهتمام خاص',
-                      activeClass: 'border-amber-600 bg-amber-600 text-white',
-                    },
-                    {
-                      key: 'urgent' as YouthPriority,
-                      label: 'عاجل',
-                      activeClass: 'border-rose-700 bg-rose-700 text-white',
-                    },
-                  ].map((opt) => {
-                    const active = priority === opt.key;
-                    return (
-                      <button
-                        key={opt.key}
-                        type="button"
-                        onClick={() => setPriority(opt.key)}
-                        className={`min-h-[42px] px-2 rounded-xl border text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
-                          active
-                            ? opt.activeClass
-                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 8. Prayer Request */}
-              <div>
-                <label
-                  htmlFor="youth-prayer-request"
-                  className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5"
-                >
-                  <Heart className="w-3.5 h-3.5 text-amber-600" />
-                  <span>طلبة صلاة خاصة بالشاب (اختياري)</span>
-                </label>
-                <input
-                  id="youth-prayer-request"
-                  type="text"
-                  value={prayerRequest}
-                  onChange={(e) => setPrayerRequest(e.target.value)}
-                  placeholder="مثال: صلاة لأجل الشفاء / توفيق في عمل جديد / امتحانات..."
-                  className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
-                />
-              </div>
-
-              {/* 9. Permanent Notes & Summary Log */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="youth-notes" className="block text-xs font-bold text-slate-700 mb-1.5">
-                    ملاحظات دائمة (تظهر في الإكسل)
+                  <label htmlFor="youth-notes" className="block text-xs font-bold text-slate-800 mb-1">
+                    ملاحظات التحديث
                   </label>
                   <textarea
                     id="youth-notes"
-                    rows={3}
+                    rows={2}
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="مثال: يفضل الاتصال مساءً..."
-                    className="w-full rounded-xl border border-slate-300 p-3 text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                    className="w-full rounded-xl border border-slate-300 p-2.5 text-xs sm:text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
                   />
                 </div>
-                <div>
-                  <label htmlFor="call-log-note" className="block text-xs font-bold text-slate-700 mb-1.5">
-                    ملخص متابعة اليوم (يُضاف للسجل تلقائياً)
-                  </label>
-                  <textarea
-                    id="call-log-note"
-                    rows={3}
-                    value={quickSaveNote}
-                    onChange={(e) => setQuickSaveNote(e.target.value)}
-                    placeholder="مثال: تم الاتصال واطمأنينا عليه ووعد يحضر الجمعة..."
-                    className="w-full rounded-xl border border-slate-300 p-3 text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
-                  />
-                </div>
-              </div>
+              </section>
 
-              {/* 10. Archive Workflow (Servant Request -> Admin Approval -> Restore Anytime) */}
-              <div className="pt-3 border-t border-slate-200">
+              {/* Archive Workflow */}
+              <div className="pt-1">
                 {record.archive_status === 'archived' ? (
-                  <div className="rounded-2xl border border-slate-300 bg-slate-100/80 p-4 space-y-2.5">
+                  <div className="rounded-2xl border border-slate-300 bg-slate-100/80 p-3.5 space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <p className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
@@ -1194,7 +1186,7 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                           type="button"
                           disabled={saving}
                           onClick={() => void handleRestoreFromArchive()}
-                          className="min-h-[38px] px-3.5 rounded-xl bg-blue-900 text-white text-xs font-bold hover:bg-blue-800 flex items-center gap-1.5 shrink-0 cursor-pointer"
+                          className="min-h-[36px] px-3 rounded-xl bg-blue-900 text-white text-xs font-bold hover:bg-blue-800 flex items-center gap-1.5 shrink-0 cursor-pointer"
                         >
                           <ArchiveRestore className="w-3.5 h-3.5" />
                           <span>استرجاع للقائمة</span>
@@ -1203,7 +1195,7 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                     </div>
                   </div>
                 ) : record.archive_status === 'pending_archive' ? (
-                  <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-4 space-y-3">
+                  <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-3.5 space-y-2.5">
                     <div>
                       <p className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
                         <Archive className="w-4 h-4 text-amber-700" />
@@ -1220,7 +1212,7 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                           type="button"
                           disabled={saving}
                           onClick={() => void handleApproveArchive()}
-                          className="min-h-[38px] px-4 rounded-xl bg-amber-700 text-white text-xs font-bold hover:bg-amber-800 flex items-center gap-1.5 cursor-pointer"
+                          className="min-h-[36px] px-3.5 rounded-xl bg-amber-700 text-white text-xs font-bold hover:bg-amber-800 flex items-center gap-1.5 cursor-pointer"
                         >
                           <Check className="w-3.5 h-3.5" />
                           <span>موافقة ونقل للأرشيف</span>
@@ -1230,7 +1222,7 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                         type="button"
                         disabled={saving}
                         onClick={() => void handleCancelOrRejectArchive()}
-                        className="min-h-[38px] px-3.5 rounded-xl border border-amber-300 bg-white text-amber-950 text-xs font-bold hover:bg-amber-100/50 cursor-pointer"
+                        className="min-h-[36px] px-3 rounded-xl border border-amber-300 bg-white text-amber-950 text-xs font-bold hover:bg-amber-100/50 cursor-pointer"
                       >
                         {isAdmin ? 'رفض الطلب وإبقاؤه نشطاً' : 'إلغاء طلب الأرشفة'}
                       </button>
@@ -1243,7 +1235,7 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                       setShowArchiveForm(true);
                       setArchiveError('');
                     }}
-                    className="w-full min-h-[42px] rounded-xl border border-dashed border-slate-300 text-slate-600 hover:border-rose-300 hover:text-rose-700 hover:bg-rose-50/40 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="w-full min-h-[40px] rounded-xl border border-dashed border-slate-300 text-slate-600 hover:border-rose-300 hover:text-rose-700 hover:bg-rose-50/40 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <Archive className="w-4 h-4" />
                     <span>
@@ -1253,7 +1245,7 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                     </span>
                   </button>
                 ) : (
-                  <div className="rounded-2xl border border-rose-200 bg-rose-50/40 p-4 space-y-3">
+                  <div className="rounded-2xl border border-rose-200 bg-rose-50/40 p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs font-bold text-rose-950 flex items-center gap-1.5">
                         <Archive className="w-4 h-4 text-rose-700" />
@@ -1278,7 +1270,7 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                             key={chip}
                             type="button"
                             onClick={() => setArchiveReasonDraft(chip)}
-                            className={`min-h-[34px] px-2.5 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer ${
+                            className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
                               active
                                 ? 'border-rose-700 bg-rose-700 text-white'
                                 : 'border-rose-200 bg-white text-slate-700 hover:bg-rose-50'
@@ -1295,7 +1287,7 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                       value={archiveReasonDraft}
                       onChange={(e) => setArchiveReasonDraft(e.target.value)}
                       placeholder="اكتب سبب الأرشفة بالتفصيل (مطلوب)..."
-                      className="w-full min-h-[42px] rounded-xl border border-rose-200 bg-white px-3 text-xs sm:text-sm text-slate-900 focus:border-rose-700 focus:outline-none"
+                      className="w-full min-h-[38px] rounded-xl border border-rose-200 bg-white px-3 text-xs sm:text-sm text-slate-900 focus:border-rose-700 focus:outline-none"
                     />
 
                     {archiveError && <p className="text-xs font-semibold text-rose-700">{archiveError}</p>}
@@ -1304,7 +1296,7 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                       type="button"
                       disabled={saving}
                       onClick={() => void handleRequestArchive()}
-                      className="w-full min-h-[42px] rounded-xl bg-rose-700 text-white text-xs sm:text-sm font-bold hover:bg-rose-800 disabled:opacity-60 transition-colors cursor-pointer"
+                      className="w-full min-h-[40px] rounded-xl bg-rose-700 text-white text-xs sm:text-sm font-bold hover:bg-rose-800 disabled:opacity-60 transition-colors cursor-pointer"
                     >
                       {isAdmin
                         ? 'تأكيد نقل الشاب للأرشيف'
@@ -1315,20 +1307,20 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
               </div>
             </form>
 
-            <div className="px-5 py-4 border-t border-slate-200 bg-slate-50 flex items-center gap-3 pb-safe">
+            <div className="px-4 sm:px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center gap-2.5 pb-safe">
               <button
                 type="submit"
                 form="quick-update-form"
                 disabled={saving}
-                className="flex-1 min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-blue-900 text-white text-sm font-bold hover:bg-blue-800 disabled:opacity-60 transition-colors cursor-pointer"
+                className="flex-1 min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-blue-900 text-white text-sm font-bold hover:bg-blue-800 disabled:opacity-60 transition-colors cursor-pointer"
               >
                 <Save className="w-4 h-4" />
-                <span>{saving ? 'جاري الحفظ...' : 'حفظ التحديث وإضافته للسجل'}</span>
+                <span>{saving ? 'جاري الحفظ...' : 'حفظ التحديث'}</span>
               </button>
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[48px] px-5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="min-h-[44px] px-5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
               >
                 إغلاق
               </button>
@@ -1336,8 +1328,8 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
           </>
         )}
 
-        {/* TAB 2: Dedicated Follow-up & Attendance Logbook */}
-        {activeTab === 'timeline' && (
+        {/* MODE 2: Dedicated Follow-up & Attendance Logbook */}
+        {initialTab === 'timeline' && (
           <>
             <div className="p-5 overflow-y-auto space-y-5 flex-1">
               {/* Compact Attendance & Follow-up Summary Strip */}

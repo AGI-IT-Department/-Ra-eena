@@ -4,6 +4,7 @@ import {
   Check,
   KeyRound,
   MessageCircle,
+  Phone,
   Plus,
   Search,
   Trash2,
@@ -14,10 +15,12 @@ import type { AppSettings, YouthRecord } from '../types/visitation';
 import {
   buildPersonalWhatsAppUrl,
   buildServantListWhatsAppMessage,
+  formatPhoneDisplay,
   isAbsentTwoToThreeWeeks,
   isArchivedRecord,
   isMissingInfo,
   normalizeDigits,
+  normalizeUAEPhone,
 } from '../utils/helpers';
 
 interface ServantsTabProps {
@@ -25,7 +28,8 @@ interface ServantsTabProps {
   settings: AppSettings;
   allServants: string[];
   onUpdateServantPin: (servantName: string, newPin: string) => Promise<void>;
-  onAddServant: (servantName: string, pin: string) => Promise<void>;
+  onUpdateServantPhone: (servantName: string, newPhone: string) => Promise<void>;
+  onAddServant: (servantName: string, pin: string, phone?: string) => Promise<void>;
   onRemoveServant: (servantName: string) => Promise<void>;
   onTransferServantYouth: (
     fromServant: string,
@@ -41,6 +45,7 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
   settings,
   allServants,
   onUpdateServantPin,
+  onUpdateServantPhone,
   onAddServant,
   onRemoveServant,
   onTransferServantYouth,
@@ -50,6 +55,8 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
   const [search, setSearch] = useState('');
   const [editingPins, setEditingPins] = useState<Record<string, string>>({});
   const [savedServant, setSavedServant] = useState<string | null>(null);
+  const [editingPhones, setEditingPhones] = useState<Record<string, string>>({});
+  const [savedPhoneServant, setSavedPhoneServant] = useState<string | null>(null);
 
   // Selective / Bulk transfer state
   const [transferSource, setTransferSource] = useState<string | null>(null);
@@ -61,6 +68,7 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
   // Manual Add Servant Form State
   const [showAddForm, setShowAddForm] = useState(false);
   const [newServantName, setNewServantName] = useState('');
+  const [newServantPhone, setNewServantPhone] = useState('');
   const [newServantPin, setNewServantPin] = useState('0000');
   const [addError, setAddError] = useState('');
   const [addingServant, setAddingServant] = useState(false);
@@ -112,11 +120,24 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
     setTimeout(() => setSavedServant(null), 2000);
   };
 
+  const handleSavePhone = async (servantName: string) => {
+    const rawPhone =
+      editingPhones[servantName] !== undefined
+        ? editingPhones[servantName]
+        : settings.servant_phones?.[servantName] || '';
+    const normalized = normalizeUAEPhone(rawPhone);
+    await onUpdateServantPhone(servantName, normalized);
+    setEditingPhones((prev) => ({ ...prev, [servantName]: normalized }));
+    setSavedPhoneServant(servantName);
+    setTimeout(() => setSavedPhoneServant(null), 2000);
+  };
+
   const handleAddServantSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAddError('');
     const cleanName = newServantName.trim();
     const cleanPin = normalizeDigits(newServantPin).trim() || '0000';
+    const cleanPhone = normalizeUAEPhone(newServantPhone);
 
     if (!cleanName) {
       setAddError('يرجى كتابة اسم الخادم.');
@@ -133,8 +154,9 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
 
     setAddingServant(true);
     try {
-      await onAddServant(cleanName, cleanPin);
+      await onAddServant(cleanName, cleanPin, cleanPhone);
       setNewServantName('');
+      setNewServantPhone('');
       setNewServantPin('0000');
       setShowAddForm(false);
     } finally {
@@ -217,7 +239,7 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className="sm:col-span-6">
+            <div className="sm:col-span-4">
               <label htmlFor="new-servant-name" className="block text-xs font-bold text-slate-700 mb-1.5">
                 اسم الخادم
               </label>
@@ -232,7 +254,22 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
               />
             </div>
 
-            <div className="sm:col-span-3">
+            <div className="sm:col-span-4">
+              <label htmlFor="new-servant-phone" className="block text-xs font-bold text-slate-700 mb-1.5">
+                رقم التليفون / الواتساب (اختياري)
+              </label>
+              <input
+                id="new-servant-phone"
+                type="tel"
+                dir="ltr"
+                value={newServantPhone}
+                onChange={(e) => setNewServantPhone(e.target.value)}
+                placeholder="501234567"
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 text-left font-code text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
               <label htmlFor="new-servant-pin" className="block text-xs font-bold text-slate-700 mb-1.5">
                 الرقم السري (PIN)
               </label>
@@ -244,17 +281,17 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                 dir="ltr"
                 value={newServantPin}
                 onChange={(e) => setNewServantPin(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3.5 text-center font-code text-sm font-bold text-slate-900 focus:border-blue-900 focus:outline-none"
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-center font-code text-sm font-bold text-slate-900 focus:border-blue-900 focus:outline-none"
               />
             </div>
 
-            <div className="sm:col-span-3 flex items-end">
+            <div className="sm:col-span-2 flex items-end">
               <button
                 type="submit"
                 disabled={addingServant}
                 className="w-full min-h-[44px] rounded-xl bg-blue-900 text-white text-sm font-bold hover:bg-blue-800 disabled:opacity-60 transition-colors cursor-pointer"
               >
-                {addingServant ? 'جاري الحفظ...' : 'حفظ الخادم'}
+                {addingServant ? 'حفظ...' : 'حفظ الخادم'}
               </button>
             </div>
           </div>
@@ -275,6 +312,9 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
               editingPins[servant.name] !== undefined
                 ? editingPins[servant.name]
                 : settings.servant_pins[servant.name] || '0000';
+            const savedPhone = settings.servant_phones?.[servant.name] || '';
+            const currentPhone =
+              editingPhones[servant.name] !== undefined ? editingPhones[servant.name] : savedPhone;
 
             const loginCredentialsText = [
               `سلام ونعمة يا خادمنا الغالي ${servant.name} 🤍`,
@@ -282,12 +322,12 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
               `• الرابط: ${typeof window !== 'undefined' ? window.location.origin : ''}`,
               `• اسم الخادم: ${servant.name}`,
               `• الرقم السري: ${currentPin}`,
-              `يمكنك تعديل اسمك أو رقمك السري بسهولة بعد الدخول.`,
+              `يمكنك تعديل اسمك أو رقم تليفونك أو رقمك السري بسهولة بعد الدخول.`,
             ].join('\n');
-            const loginWaUrl = buildPersonalWhatsAppUrl(null, loginCredentialsText);
+            const loginWaUrl = buildPersonalWhatsAppUrl(savedPhone || null, loginCredentialsText);
 
             const listWaText = buildServantListWhatsAppMessage(servant.name, servant.records);
-            const listWaUrl = buildPersonalWhatsAppUrl(null, listWaText);
+            const listWaUrl = buildPersonalWhatsAppUrl(savedPhone || null, listWaText);
 
             const otherServants = allServants.filter((s) => s !== servant.name);
             const isTransferOpen = transferSource === servant.name;
@@ -306,6 +346,20 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                       <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
                         إجمالي الشباب المسندين: <strong className="text-blue-950">{servant.total}</strong>
                       </p>
+                      {savedPhone ? (
+                        <a
+                          href={`tel:${savedPhone}`}
+                          dir="ltr"
+                          className="inline-flex items-center gap-1 text-xs font-code font-semibold text-emerald-700 hover:underline mt-1"
+                        >
+                          <Phone className="w-3 h-3 shrink-0" />
+                          <span>{formatPhoneDisplay(savedPhone)}</span>
+                        </a>
+                      ) : (
+                        <p className="text-[11px] text-amber-700 mt-1">
+                          رقم التليفون غير مسجل — أضفه بالأسفل للمراسلة المباشرة
+                        </p>
+                      )}
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
@@ -362,8 +416,41 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                   </div>
                 </div>
 
-                {/* Servant PIN, Bulk Transfer & WhatsApp Actions */}
-                <div className="pt-3.5 border-t border-slate-100 space-y-3">
+                {/* Servant Phone, PIN, Selective Transfer & WhatsApp Actions */}
+                <div className="pt-3.5 border-t border-slate-100 space-y-2.5">
+                  {/* Phone Number Editor */}
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <input
+                        type="tel"
+                        value={currentPhone}
+                        onChange={(e) =>
+                          setEditingPhones((prev) => ({ ...prev, [servant.name]: e.target.value }))
+                        }
+                        dir="ltr"
+                        placeholder="رقم تليفون الخادم (مثال: 501234567)"
+                        aria-label={`رقم تليفون الخادم ${servant.name}`}
+                        className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 pr-9 pl-3 text-left font-code text-xs sm:text-sm font-semibold text-slate-900 focus:bg-white focus:border-blue-900 focus:outline-none"
+                      />
+                      <Phone className="w-4 h-4 text-emerald-600 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleSavePhone(servant.name)}
+                      className="min-h-[42px] px-3.5 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {savedPhoneServant === servant.name ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>تم الحفظ</span>
+                        </>
+                      ) : (
+                        <span>حفظ الرقم</span>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* PIN Editor */}
                   <div className="flex items-center gap-2">
                     <div className="relative flex-1">
                       <input

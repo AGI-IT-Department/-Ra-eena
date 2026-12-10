@@ -1,25 +1,32 @@
 import React, { useEffect, useState } from 'react';
-import { Check, KeyRound, UserPen, X } from 'lucide-react';
-import { normalizeDigits } from '../utils/helpers';
+import { Check, KeyRound, Phone, UserPen, X } from 'lucide-react';
+import { normalizeDigits, normalizeUAEPhone } from '../utils/helpers';
 
 interface ServantPinModalProps {
   open: boolean;
   servantName: string;
+  currentPhone: string;
   allServantNames: string[];
   currentExpectedPin: string;
   onClose: () => void;
-  onSaveAccount: (updates: { newName: string; newPin?: string }) => Promise<void>;
+  onSaveAccount: (updates: {
+    newName: string;
+    newPhone: string;
+    newPin?: string;
+  }) => Promise<void>;
 }
 
 export const ServantPinModal: React.FC<ServantPinModalProps> = ({
   open,
   servantName,
+  currentPhone,
   allServantNames,
   currentExpectedPin,
   onClose,
   onSaveAccount,
 }) => {
   const [nameInput, setNameInput] = useState(servantName);
+  const [phoneInput, setPhoneInput] = useState(currentPhone);
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
@@ -29,13 +36,20 @@ export const ServantPinModal: React.FC<ServantPinModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setNameInput(servantName);
+    setPhoneInput(currentPhone || '');
     setCurrentPin('');
     setNewPin('');
     setConfirmPin('');
     setError('');
-  }, [open, servantName]);
+  }, [open, servantName, currentPhone]);
 
   if (!open) return null;
+
+  const cleanNamePreview = nameInput.trim();
+  const wantsPinChangePreview = Boolean(
+    normalizeDigits(newPin).trim() || normalizeDigits(confirmPin).trim()
+  );
+  const needsPinConfirm = cleanNamePreview !== servantName || wantsPinChangePreview;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,18 +67,22 @@ export const ServantPinModal: React.FC<ServantPinModalProps> = ({
       return;
     }
 
+    const normalizedNewPhone = normalizeUAEPhone(phoneInput);
+    const normalizedOldPhone = normalizeUAEPhone(currentPhone);
+    const phoneChanged = normalizedNewPhone !== normalizedOldPhone;
+
     const cleanCurrent = normalizeDigits(currentPin).trim();
     const cleanNew = normalizeDigits(newPin).trim();
     const cleanConfirm = normalizeDigits(confirmPin).trim();
     const wantsPinChange = Boolean(cleanNew || cleanConfirm);
 
-    if (!nameChanged && !wantsPinChange) {
+    if (!nameChanged && !wantsPinChange && !phoneChanged) {
       onClose();
       return;
     }
 
-    if (cleanCurrent !== currentExpectedPin) {
-      setError('يرجى إدخال الرقم السري الحالي بشكل صحيح لتأكيد التعديل.');
+    if ((nameChanged || wantsPinChange) && cleanCurrent !== currentExpectedPin) {
+      setError('يرجى إدخال الرقم السري الحالي بشكل صحيح لتأكيد تغيير الاسم أو الرقم السري.');
       return;
     }
 
@@ -83,6 +101,7 @@ export const ServantPinModal: React.FC<ServantPinModalProps> = ({
     try {
       await onSaveAccount({
         newName: cleanName,
+        newPhone: normalizedNewPhone,
         newPin: wantsPinChange ? cleanNew : undefined,
       });
       onClose();
@@ -111,7 +130,9 @@ export const ServantPinModal: React.FC<ServantPinModalProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="text-base font-bold text-slate-900 truncate">تعديل بيانات حسابي</h3>
-              <p className="text-xs text-slate-500 truncate">تغيير الاسم أو الرقم السري للخادم</p>
+              <p className="text-xs text-slate-500 truncate">
+                تسجيل رقم التليفون أو تعديل الاسم والرقم السري
+              </p>
             </div>
           </div>
           <button
@@ -125,6 +146,29 @@ export const ServantPinModal: React.FC<ServantPinModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 overflow-y-auto space-y-4">
+          {/* Servant Phone Number (WhatsApp) */}
+          <div>
+            <label
+              htmlFor="servant-edit-phone"
+              className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5"
+            >
+              <Phone className="w-3.5 h-3.5 text-emerald-700" />
+              <span>رقم التليفون / الواتساب (يُضاف +971 تلقائياً)</span>
+            </label>
+            <input
+              id="servant-edit-phone"
+              type="tel"
+              dir="ltr"
+              value={phoneInput}
+              onChange={(e) => setPhoneInput(e.target.value)}
+              placeholder="501234567 أو +971501234567"
+              className="w-full min-h-[46px] rounded-xl border border-slate-300 px-3.5 text-left font-code text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+            />
+            <p className="text-[11px] text-slate-500 mt-1">
+              يسمح لأمين الخدمة بإرسال قائمة الشباب أو التذكيرات لك مباشرة على الواتساب
+            </p>
+          </div>
+
           <div>
             <label htmlFor="servant-edit-name" className="block text-xs font-bold text-slate-700 mb-1.5">
               اسم الخادم (يُستخدم لتسجيل الدخول)
@@ -180,23 +224,26 @@ export const ServantPinModal: React.FC<ServantPinModalProps> = ({
             </div>
           </div>
 
-          <div className="pt-3 border-t border-slate-100">
-            <label htmlFor="current-servant-pin" className="block text-xs font-bold text-slate-700 mb-1.5">
-              الرقم السري الحالي (مطلوب لتأكيد الحفظ) <span className="text-rose-600">*</span>
-            </label>
-            <input
-              id="current-servant-pin"
-              type="password"
-              inputMode="numeric"
-              maxLength={8}
-              value={currentPin}
-              onChange={(e) => setCurrentPin(e.target.value)}
-              placeholder="••••"
-              dir="ltr"
-              required
-              className="w-full min-h-[46px] rounded-xl border border-slate-300 px-4 text-center font-code text-base tracking-[0.4em] text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
-            />
-          </div>
+          {needsPinConfirm && (
+            <div className="pt-3 border-t border-slate-100">
+              <label htmlFor="current-servant-pin" className="block text-xs font-bold text-slate-700 mb-1.5">
+                الرقم السري الحالي (مطلوب لتأكيد تغيير الاسم أو الرقم السري){' '}
+                <span className="text-rose-600">*</span>
+              </label>
+              <input
+                id="current-servant-pin"
+                type="password"
+                inputMode="numeric"
+                maxLength={8}
+                value={currentPin}
+                onChange={(e) => setCurrentPin(e.target.value)}
+                placeholder="••••"
+                dir="ltr"
+                required
+                className="w-full min-h-[46px] rounded-xl border border-slate-300 px-4 text-center font-code text-base tracking-[0.4em] text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+              />
+            </div>
+          )}
 
           {error && (
             <div

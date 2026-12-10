@@ -331,17 +331,38 @@ export const YouthCard: React.FC<YouthCardProps> = ({
         <button
           type="button"
           onClick={() => onOpenFollowUpLog(record)}
-          className="mt-3 w-full min-h-[38px] flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 hover:bg-blue-900/5 hover:border-blue-900/20 px-3 py-2 text-right transition-colors cursor-pointer"
+          className={`mt-3 w-full min-h-[40px] flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-right transition-colors cursor-pointer ${
+            latestCall
+              ? 'border-blue-900/20 bg-blue-50/50 hover:bg-blue-900/10'
+              : 'border-slate-200/80 bg-slate-50/70 hover:bg-blue-900/5 hover:border-blue-900/20'
+          }`}
         >
           <span className="flex items-center gap-1.5 text-[11px] text-slate-600 min-w-0">
             <History className="w-3.5 h-3.5 text-blue-900 shrink-0" />
-            <span className="truncate">
-              {latestCall
-                ? `آخر متابعة: ${latestCall.eventDate || formatArabicDateTime(latestCall.date)} — ${latestCall.note}`
-                : 'سجل المتابعة والحضور — اضغط لتسجيل أول متابعة'}
-            </span>
+            {latestCall ? (
+              <span className="flex items-center gap-1.5 min-w-0">
+                <span className="text-slate-600 font-semibold whitespace-nowrap shrink-0">
+                  آخر متابعة:
+                </span>
+                <span
+                  dir="ltr"
+                  className="font-code text-xs font-extrabold text-blue-900 whitespace-nowrap shrink-0 tabular-nums"
+                >
+                  {latestCall.eventDate || formatArabicDateTime(latestCall.date)}
+                </span>
+                {latestCall.note && (
+                  <span className="truncate text-slate-500">
+                    — {latestCall.note}
+                  </span>
+                )}
+              </span>
+            ) : (
+              <span className="truncate">
+                سجل المتابعة والحضور — اضغط لتسجيل أول متابعة
+              </span>
+            )}
           </span>
-          <span className="text-[11px] font-bold text-blue-900 whitespace-nowrap shrink-0 tabular-nums">
+          <span className="text-xs font-extrabold text-blue-900 whitespace-nowrap shrink-0 tabular-nums">
             السجل ({record.call_history?.length || 0})
           </span>
         </button>
@@ -368,12 +389,12 @@ export const YouthCard: React.FC<YouthCardProps> = ({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-4 gap-2 mt-4 pt-3.5 border-t border-slate-100">
+        <div className="grid grid-cols-5 gap-1.5 mt-4 pt-3.5 border-t border-slate-100">
           <button
             type="button"
             onClick={() => onOpenWhatsApp(record)}
             disabled={!normalizedPhone}
-            className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-emerald-50 text-emerald-800 hover:bg-emerald-100 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors cursor-pointer"
+            className="min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl bg-emerald-50 text-emerald-800 hover:bg-emerald-100 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-bold px-1 py-1.5 transition-colors cursor-pointer"
             title="مراسلة عبر الواتساب العادي"
           >
             <MessageCircle className="w-4 h-4 shrink-0" />
@@ -383,14 +404,14 @@ export const YouthCard: React.FC<YouthCardProps> = ({
           {telHref ? (
             <a
               href={telHref}
-              className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors"
+              className="min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 text-[11px] font-bold px-1 py-1.5 transition-colors"
               title="اتصال هاتفي مباشر"
             >
               <Phone className="w-4 h-4 shrink-0" />
               <span className="whitespace-nowrap">اتصال</span>
             </a>
           ) : (
-            <span className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-400 text-[11px] sm:text-xs font-bold px-2 py-1.5 opacity-50">
+            <span className="min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-400 text-[11px] font-bold px-1 py-1.5 opacity-50">
               <Phone className="w-4 h-4 shrink-0" />
               <span className="whitespace-nowrap">اتصال</span>
             </span>
@@ -399,7 +420,7 @@ export const YouthCard: React.FC<YouthCardProps> = ({
           <button
             type="button"
             onClick={handleSaveVCard}
-            className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors cursor-pointer"
+            className="min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 text-[11px] font-bold px-1 py-1.5 transition-colors cursor-pointer"
             title="حفظ في جهات اتصال الهاتف"
           >
             <ContactRound className="w-4 h-4 shrink-0" />
@@ -408,8 +429,18 @@ export const YouthCard: React.FC<YouthCardProps> = ({
 
           <button
             type="button"
+            onClick={() => onOpenFollowUpLog(record)}
+            className="min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl bg-amber-600 text-white hover:bg-amber-700 text-[11px] font-bold px-1 py-1.5 transition-colors cursor-pointer"
+            title="تسجيل متابعة أو حضور مباشرة"
+          >
+            <History className="w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">متابعة</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => onOpenQuickUpdate(record)}
-            className="min-h-[44px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl bg-blue-900 text-white hover:bg-blue-800 text-[11px] sm:text-xs font-bold px-2 py-1.5 transition-colors cursor-pointer"
+            className="min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl bg-blue-900 text-white hover:bg-blue-800 text-[11px] font-bold px-1 py-1.5 transition-colors cursor-pointer"
             title="تحديث بيانات الشاب"
           >
             <ClipboardEdit className="w-4 h-4 shrink-0" />

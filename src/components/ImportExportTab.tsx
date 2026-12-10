@@ -3,21 +3,21 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
-  Filter,
   Info,
   Upload,
 } from 'lucide-react';
-import type { ImportSummary, YouthRecord } from '../types/visitation';
+import type { AppSettings, ImportSummary, YouthRecord } from '../types/visitation';
 import {
   downloadExcelTemplate,
-  exportVisitationExcel,
+  exportFullProgramExcel,
   mergeRollingImport,
   parseVisitationExcel,
 } from '../utils/excel';
 
 interface ImportExportTabProps {
   allRecords: YouthRecord[];
-  filteredRecords: YouthRecord[];
+  allServants: string[];
+  settings: AppSettings;
   onApplyImport: (
     mergedAll: YouthRecord[],
     upsertedRows: YouthRecord[],
@@ -28,7 +28,8 @@ interface ImportExportTabProps {
 
 export const ImportExportTab: React.FC<ImportExportTabProps> = ({
   allRecords,
-  filteredRecords,
+  allServants,
+  settings,
   onApplyImport,
   onToast,
 }) => {
@@ -82,7 +83,7 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
       <div>
         <h2 className="text-xl font-bold text-slate-900">الاستيراد الذكي والتصدير (Excel)</h2>
         <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-          استيراد الكشف الأسبوعي أو اليومي مع دمج ذكي يحافظ على ملاحظات الخدام، وتصدير ملف مطابق تماماً للـ 18 عموداً
+          استيراد الكشف الأسبوعي مع دمج ذكي يحافظ على ملاحظات الخدام، أو تصدير كل بيانات البرنامج في ملف إكسل واحد
         </p>
       </div>
 
@@ -213,62 +214,27 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
           </div>
         </section>
 
-        {/* Export Panel */}
+        {/* Export Panel — Single clean full-program Excel button */}
         <section className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 space-y-4">
-          <div>
-            <h3 className="text-base font-bold text-slate-900">تصدير البيانات إلى Excel</h3>
-            <p className="text-xs text-slate-500 mt-1">
-              يُصدّر ملفاً منظماً من اليمين لليسار بنفس الأعمدة الـ 18 الأصلية بالترتيب الدقيق.
-            </p>
-          </div>
+          <h3 className="text-base font-bold text-slate-900">تصدير بيانات البرنامج (Excel)</h3>
 
-          <div className="space-y-3 pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                exportVisitationExcel(allRecords, 'راعينا_كامل_البيانات');
-                onToast(`تم تصدير جميع السجلات (${allRecords.length}) إلى ملف Excel.`);
-              }}
-              disabled={allRecords.length === 0}
-              className="w-full min-h-[52px] flex items-center justify-between gap-3 rounded-xl bg-blue-900 text-white px-4 py-3 hover:bg-blue-800 disabled:opacity-50 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-2.5 text-sm font-bold">
-                <Download className="w-4 h-4 shrink-0" />
-                <span>تصدير كل البيانات</span>
-              </span>
-              <span className="text-xs font-code bg-white/15 px-2.5 py-1 rounded-lg tabular-nums">
-                {allRecords.length} شاب
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                exportVisitationExcel(filteredRecords, 'راعينا_بيانات_مفلترة');
-                onToast(`تم تصدير البيانات المفلترة (${filteredRecords.length}) إلى ملف Excel.`);
-              }}
-              disabled={filteredRecords.length === 0}
-              className="w-full min-h-[52px] flex items-center justify-between gap-3 rounded-xl border border-slate-300 bg-white text-slate-900 px-4 py-3 hover:bg-slate-50 disabled:opacity-50 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-2.5 text-sm font-bold">
-                <Filter className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>تصدير البيانات المفلترة حالياً</span>
-              </span>
-              <span className="text-xs font-code bg-slate-100 text-slate-700 px-2.5 py-1 rounded-lg tabular-nums">
-                {filteredRecords.length} شاب
-              </span>
-            </button>
-          </div>
-
-          <div className="pt-4 border-t border-slate-100">
-            <p className="text-xs font-bold text-slate-700 mb-2">الأعمدة الـ 18 المعتمدة في التصدير:</p>
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              الأسبوع الأول · الخادم · كود الشاب · اسم الشاب · التليفون · آخر حضور سابق · تاريخ مرجع الحصر ·
-              عدد الأسابيع خلال السنة 2026 · عدد اللقاءات التي حضرها · أسابيع الانقطاع المتتالي · أسابيع الغياب
-              من أول شهر يناير 2026 · داخل أو خارج الإمارات · الإمارة والمنطقة الحالية · سبب الغياب · كنيسة
-              أخرى · اقامة او زيارة · زيارة مطلوبة للشاب · ملاحظات
-            </p>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              exportFullProgramExcel(allRecords, settings, allServants);
+              onToast('تم تصدير كل بيانات المخدومين والخدام وسجل التواصل في ملف Excel واحد.');
+            }}
+            disabled={allRecords.length === 0 && allServants.length === 0}
+            className="w-full min-h-[54px] flex items-center justify-between gap-3 rounded-xl bg-blue-900 text-white px-4 py-3.5 hover:bg-blue-800 disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5 text-sm font-bold">
+              <Download className="w-4 h-4 shrink-0" />
+              <span>تصدير كل بيانات البرنامج</span>
+            </span>
+            <span className="text-xs font-code bg-white/15 px-2.5 py-1 rounded-lg tabular-nums whitespace-nowrap">
+              {allRecords.length} شاب · {allServants.length} خادم
+            </span>
+          </button>
         </section>
       </div>
     </div>

@@ -22,6 +22,7 @@ const LOCAL_SETTINGS_KEY = 'raeena_settings_v1';
 // with existing Supabase tables without requiring schema migrations.
 const META_ENTRY_MARKER = '__raeena_meta__';
 const TEMPLATES_SETTINGS_KEY = '__whatsapp_templates__';
+const PHONES_SETTINGS_KEY = '__servant_phones__';
 
 interface EmbeddedYouthMeta {
   __raeena_meta__: true;
@@ -76,6 +77,7 @@ export const isSupabaseConfigured = Boolean(supabaseClient);
 const DEFAULT_SETTINGS: AppSettings = {
   admin_pin: '1234',
   servant_pins: {},
+  servant_phones: {},
   whatsapp_templates: DEFAULT_WHATSAPP_TEMPLATES,
 };
 
@@ -227,6 +229,7 @@ function serializeForSupabase(record: YouthRecord): Record<string, unknown> {
 function unpackSettings(raw: {
   admin_pin?: unknown;
   servant_pins?: unknown;
+  servant_phones?: unknown;
   whatsapp_templates?: unknown;
 }): AppSettings {
   const adminPin =
@@ -238,7 +241,19 @@ function unpackSettings(raw: {
       : {};
 
   const cleanPins: Record<string, string> = {};
+  const cleanPhones: Record<string, string> = {};
   let templates: CustomWhatsAppTemplate[] = DEFAULT_WHATSAPP_TEMPLATES;
+
+  const mergePhonesObject = (source: unknown) => {
+    if (!source || typeof source !== 'object') return;
+    Object.entries(source as Record<string, unknown>).forEach(([name, phoneVal]) => {
+      const cleanName = name.trim();
+      const cleanPhone = normalizeUAEPhone(typeof phoneVal === 'string' ? phoneVal : String(phoneVal ?? ''));
+      if (cleanName && cleanPhone) {
+        cleanPhones[cleanName] = cleanPhone;
+      }
+    });
+  };
 
   Object.entries(rawPinsObj).forEach(([key, val]) => {
     if (key === TEMPLATES_SETTINGS_KEY) {
@@ -254,10 +269,24 @@ function unpackSettings(raw: {
           // Keep defaults
         }
       }
+    } else if (key === PHONES_SETTINGS_KEY) {
+      if (val && typeof val === 'object') {
+        mergePhonesObject(val);
+      } else if (typeof val === 'string') {
+        try {
+          mergePhonesObject(JSON.parse(val));
+        } catch {
+          // Ignore invalid JSON
+        }
+      }
     } else if (typeof val === 'string') {
       cleanPins[key] = val;
     }
   });
+
+  if (raw.servant_phones && typeof raw.servant_phones === 'object') {
+    mergePhonesObject(raw.servant_phones);
+  }
 
   if (Array.isArray(raw.whatsapp_templates) && raw.whatsapp_templates.length > 0) {
     templates = raw.whatsapp_templates as CustomWhatsAppTemplate[];
@@ -277,6 +306,7 @@ function unpackSettings(raw: {
   return {
     admin_pin: adminPin,
     servant_pins: cleanPins,
+    servant_phones: cleanPhones,
     whatsapp_templates: templates,
   };
 }
@@ -424,9 +454,19 @@ export const dataService = {
   },
 
   async saveSettings(settings: AppSettings): Promise<AppSettings> {
+    const cleanPhones: Record<string, string> = {};
+    Object.entries(settings.servant_phones || {}).forEach(([name, phone]) => {
+      const cleanName = name.trim();
+      const normalized = normalizeUAEPhone(phone);
+      if (cleanName && normalized) {
+        cleanPhones[cleanName] = normalized;
+      }
+    });
+
     const cleanSettings: AppSettings = {
       admin_pin: settings.admin_pin || '1234',
       servant_pins: { ...settings.servant_pins },
+      servant_phones: cleanPhones,
       whatsapp_templates:
         settings.whatsapp_templates && settings.whatsapp_templates.length > 0
           ? settings.whatsapp_templates
@@ -440,6 +480,7 @@ export const dataService = {
         const packedPins: Record<string, unknown> = {
           ...cleanSettings.servant_pins,
           [TEMPLATES_SETTINGS_KEY]: cleanSettings.whatsapp_templates,
+          [PHONES_SETTINGS_KEY]: cleanSettings.servant_phones,
         };
         await supabaseClient.from('raeena_settings').upsert(
           {

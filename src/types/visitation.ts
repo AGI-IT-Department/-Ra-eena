@@ -61,6 +61,7 @@ export interface YouthRecord {
 export interface AppSettings {
   admin_pin: string;
   servant_pins: Record<string, string>;
+  servant_phones: Record<string, string>;
   whatsapp_templates: CustomWhatsAppTemplate[];
 }
 

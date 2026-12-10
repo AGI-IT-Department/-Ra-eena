@@ -1,6 +1,20 @@
 import * as XLSX from 'xlsx';
-import { EXCEL_COLUMNS, type ImportSummary, type YouthRecord } from '../types/visitation';
-import { normalizeDigits, normalizeUAEPhone } from './helpers';
+import {
+  EXCEL_COLUMNS,
+  type AppSettings,
+  type FollowUpType,
+  type ImportSummary,
+  type YouthRecord,
+} from '../types/visitation';
+import {
+  getLastContactTimestamp,
+  isAbsentTwoToThreeWeeks,
+  isArchivedRecord,
+  isContactedWithinDays,
+  isMissingInfo,
+  normalizeDigits,
+  normalizeUAEPhone,
+} from './helpers';
 
 function normalizeHeader(h: string): string {
   return String(h || '')
@@ -322,6 +336,252 @@ export function exportVisitationExcel(records: YouthRecord[], filenamePrefix = '
     Views: [{ RTL: true }],
   };
   XLSX.utils.book_append_sheet(workbook, worksheet, 'الافتقاد');
+
+  const dateTag = new Date().toISOString().slice(0, 10);
+  XLSX.writeFile(workbook, `${filenamePrefix}_${dateTag}.xlsx`);
+}
+
+function mapArchiveStatusLabel(status?: YouthRecord['archive_status']): string {
+  if (status === 'archived') return 'مؤرشف';
+  if (status === 'pending_archive') return 'طلب أرشفة';
+  return 'نشط';
+}
+
+function mapPriorityLabel(priority?: YouthRecord['priority']): string {
+  if (priority === 'urgent') return 'عاجل';
+  if (priority === 'attention') return 'يحتاج متابعة';
+  return 'عادي';
+}
+
+function mapFollowUpTypeLabel(type?: FollowUpType): string {
+  switch (type) {
+    case 'call':
+      return 'مكالمة';
+    case 'whatsapp':
+      return 'واتساب';
+    case 'visit':
+      return 'زيارة منزلية';
+    case 'attendance':
+      return 'حضور';
+    case 'update':
+      return 'تحديث بيانات';
+    case 'note':
+    default:
+      return 'ملاحظة';
+  }
+}
+
+/**
+ * Exports ALL data in the program into a single RTL Excel workbook (.xlsx):
+ * - Sheet 1: بيانات المخدومين (ALL youth records with EVERY single field)
+ * - Sheet 2: بيانات الخدام (ALL servants with phone, PIN, and workload/engagement stats)
+ * - Sheet 3: سجل التواصل والمتابعة (Full call/WhatsApp/visit/notes history across all youth)
+ */
+export function exportFullProgramExcel(
+  records: YouthRecord[],
+  settings: AppSettings,
+  allServants: string[],
+  filenamePrefix = 'راعينا_كامل_بيانات_البرنامج'
+): void {
+  const workbook = XLSX.utils.book_new();
+  workbook.Workbook = {
+    Views: [{ RTL: true }],
+  };
+
+  // --- Sheet 1: ALL Youth Records & ALL Fields ---
+  const youthExtraHeaders = [
+    'حالة الملف',
+    'الأولوية',
+    'موعد المتابعة القادم',
+    'طلبة الصلاة',
+    'تاريخ الزيارة',
+    'مرافق الزيارة',
+    'رابط موقع الزيارة',
+    'سبب الأرشفة',
+    'مقدم طلب الأرشفة',
+    'تاريخ طلب الأرشفة',
+    'تاريخ الأرشفة',
+    'أحدث دفعة استيراد',
+    'عدد مرات التواصل',
+    'تاريخ آخر تواصل',
+    'آخر تحديث',
+  ];
+  const youthHeaders = [...EXCEL_COLUMNS.map((c) => c.header), ...youthExtraHeaders];
+
+  const youthRows = records.map((rec) => {
+    const row: Record<string, string | number> = {};
+    EXCEL_COLUMNS.forEach((col) => {
+      const value = rec[col.key];
+      row[col.header] = typeof value === 'number' ? value : String(value ?? '');
+    });
+
+    const lastContactTs = getLastContactTimestamp(rec);
+    const lastContactIso = lastContactTs ? new Date(lastContactTs).toISOString().slice(0, 10) : '';
+
+    row['حالة الملف'] = mapArchiveStatusLabel(rec.archive_status);
+    row['الأولوية'] = mapPriorityLabel(rec.priority);
+    row['موعد المتابعة القادم'] = rec.next_followup_date || '';
+    row['طلبة الصلاة'] = rec.prayer_request || '';
+    row['تاريخ الزيارة'] = rec.visit_date || '';
+    row['مرافق الزيارة'] = rec.visit_companion || '';
+    row['رابط موقع الزيارة'] = rec.visit_map_url || '';
+    row['سبب الأرشفة'] = rec.archive_reason || '';
+    row['مقدم طلب الأرشفة'] = rec.archive_requested_by || '';
+    row['تاريخ طلب الأرشفة'] = rec.archive_requested_at || '';
+    row['تاريخ الأرشفة'] = rec.archived_at || '';
+    row['أحدث دفعة استيراد'] = rec.is_latest_batch ? 'نعم' : 'لا';
+    row['عدد مرات التواصل'] = (rec.call_history || []).length;
+    row['تاريخ آخر تواصل'] = lastContactIso;
+    row['آخر تحديث'] = rec.updated_at ? rec.updated_at.slice(0, 19).replace('T', ' ') : '';
+    return row;
+  });
+
+  const youthSheet = XLSX.utils.json_to_sheet(youthRows, { header: youthHeaders });
+  youthSheet['!cols'] = [
+    { wch: 16 }, // الأسبوع الأول
+    { wch: 18 }, // الخادم
+    { wch: 12 }, // كود الشاب
+    { wch: 24 }, // اسم الشاب
+    { wch: 17 }, // التليفون
+    { wch: 16 }, // آخر حضور سابق
+    { wch: 16 }, // تاريخ مرجع الحصر
+    { wch: 24 }, // عدد الأسابيع خلال السنة 2026
+    { wch: 22 }, // عدد اللقاءات التي حضرها
+    { wch: 22 }, // أسابيع الانقطاع المتتالي
+    { wch: 28 }, // أسابيع الغياب من أول شهر يناير 2026
+    { wch: 22 }, // داخل أو خارج الإمارات
+    { wch: 24 }, // الإمارة والمنطقة الحالية
+    { wch: 22 }, // سبب الغياب
+    { wch: 20 }, // كنيسة أخرى
+    { wch: 16 }, // اقامة او زيارة
+    { wch: 20 }, // زيارة مطلوبة للشاب
+    { wch: 32 }, // ملاحظات
+    { wch: 20 }, // الوظيفة
+    { wch: 15 }, // تاريخ الميلاد
+    { wch: 20 }, // مدة التواجد في البلد
+    { wch: 20 }, // أب الاعتراف
+    { wch: 14 }, // حالة الملف
+    { wch: 14 }, // الأولوية
+    { wch: 18 }, // موعد المتابعة القادم
+    { wch: 30 }, // طلبة الصلاة
+    { wch: 16 }, // تاريخ الزيارة
+    { wch: 20 }, // مرافق الزيارة
+    { wch: 28 }, // رابط موقع الزيارة
+    { wch: 24 }, // سبب الأرشفة
+    { wch: 18 }, // مقدم طلب الأرشفة
+    { wch: 16 }, // تاريخ طلب الأرشفة
+    { wch: 16 }, // تاريخ الأرشفة
+    { wch: 16 }, // أحدث دفعة استيراد
+    { wch: 16 }, // عدد مرات التواصل
+    { wch: 16 }, // تاريخ آخر تواصل
+    { wch: 20 }, // آخر تحديث
+  ];
+  XLSX.utils.book_append_sheet(workbook, youthSheet, 'بيانات المخدومين');
+
+  // --- Sheet 2: ALL Servants ---
+  const servantSet = new Set<string>(allServants);
+  Object.keys(settings.servant_pins || {}).forEach((n) => n.trim() && servantSet.add(n.trim()));
+  Object.keys(settings.servant_phones || {}).forEach((n) => n.trim() && servantSet.add(n.trim()));
+  records.forEach((r) => r.servant_name?.trim() && servantSet.add(r.servant_name.trim()));
+  const sortedServants = Array.from(servantSet).sort((a, b) => a.localeCompare(b, 'ar'));
+
+  const servantHeaders = [
+    'اسم الخادم',
+    'رقم التليفون',
+    'الرقم السري (PIN)',
+    'إجمالي المخدومين',
+    'المخدومين النشطين',
+    'المؤرشفين',
+    'بيانات ناقصة',
+    'غياب 2-3 أسابيع',
+    'مطلوب زيارة',
+    'تم التواصل آخر 7 أيام',
+    'نسبة التواصل الأسبوعية (%)',
+  ];
+
+  const servantRows = sortedServants.map((name) => {
+    const owned = records.filter((r) => r.servant_name?.trim() === name);
+    const activeOwned = owned.filter((r) => !isArchivedRecord(r));
+    const archivedOwned = owned.length - activeOwned.length;
+    const missingCount = activeOwned.filter(isMissingInfo).length;
+    const absent2to3Count = activeOwned.filter(isAbsentTwoToThreeWeeks).length;
+    const visitCount = activeOwned.filter((r) => r.visit_required === 'نعم').length;
+    const contacted7d = activeOwned.filter((r) => isContactedWithinDays(r, 7)).length;
+    const weeklyPct = activeOwned.length > 0 ? Math.round((contacted7d / activeOwned.length) * 100) : 0;
+
+    return {
+      'اسم الخادم': name,
+      'رقم التليفون': settings.servant_phones?.[name] || '',
+      'الرقم السري (PIN)': settings.servant_pins?.[name] || '0000',
+      'إجمالي المخدومين': owned.length,
+      'المخدومين النشطين': activeOwned.length,
+      'المؤرشفين': archivedOwned,
+      'بيانات ناقصة': missingCount,
+      'غياب 2-3 أسابيع': absent2to3Count,
+      'مطلوب زيارة': visitCount,
+      'تم التواصل آخر 7 أيام': contacted7d,
+      'نسبة التواصل الأسبوعية (%)': weeklyPct,
+    };
+  });
+
+  const servantSheet = XLSX.utils.json_to_sheet(servantRows, { header: servantHeaders });
+  servantSheet['!cols'] = [
+    { wch: 22 },
+    { wch: 18 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 18 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 16 },
+    { wch: 14 },
+    { wch: 20 },
+    { wch: 22 },
+  ];
+  XLSX.utils.book_append_sheet(workbook, servantSheet, 'بيانات الخدام');
+
+  // --- Sheet 3: Full Follow-Up & Contact History ---
+  const logHeaders = [
+    'كود الشاب',
+    'اسم الشاب',
+    'الخادم المسؤول',
+    'تاريخ الحدث',
+    'نوع التواصل',
+    'بواسطة',
+    'التفاصيل / الملاحظة',
+    'وقت التسجيل',
+  ];
+
+  const logRows: Array<Record<string, string>> = [];
+  records.forEach((rec) => {
+    (rec.call_history || []).forEach((entry) => {
+      logRows.push({
+        'كود الشاب': rec.youth_code,
+        'اسم الشاب': rec.youth_name,
+        'الخادم المسؤول': rec.servant_name,
+        'تاريخ الحدث': entry.eventDate || (entry.date ? entry.date.slice(0, 10) : ''),
+        'نوع التواصل': mapFollowUpTypeLabel(entry.type),
+        'بواسطة': entry.servant || '',
+        'التفاصيل / الملاحظة': entry.note || '',
+        'وقت التسجيل': entry.date ? entry.date.slice(0, 19).replace('T', ' ') : '',
+      });
+    });
+  });
+
+  logRows.sort((a, b) => (b['وقت التسجيل'] || '').localeCompare(a['وقت التسجيل'] || ''));
+
+  const logSheet = XLSX.utils.json_to_sheet(logRows, { header: logHeaders });
+  logSheet['!cols'] = [
+    { wch: 12 },
+    { wch: 24 },
+    { wch: 18 },
+    { wch: 15 },
+    { wch: 16 },
+    { wch: 18 },
+    { wch: 42 },
+    { wch: 20 },
+  ];
+  XLSX.utils.book_append_sheet(workbook, logSheet, 'سجل التواصل والمتابعة');
 
   const dateTag = new Date().toISOString().slice(0, 10);
   XLSX.writeFile(workbook, `${filenamePrefix}_${dateTag}.xlsx`);

@@ -24,9 +24,10 @@ import {
 
 interface AnalyticsTabProps {
   records: YouthRecord[];
+  servantPhones?: Record<string, string>;
 }
 
-export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
+export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records, servantPhones = {} }) => {
   const generatedReport = useMemo(() => buildWeeklySummaryWhatsAppMessage(records), [records]);
   const [reportText, setReportText] = useState(generatedReport);
   const [copiedReport, setCopiedReport] = useState(false);
@@ -243,7 +244,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
           <div className="flex flex-wrap gap-2">
             {stats.inactiveServants.map((s) => {
               const reminderUrl = buildPersonalWhatsAppUrl(
-                null,
+                servantPhones[s.name] || null,
                 buildServantReminderWhatsAppMessage(s.name, s.total, s.neglected14d)
               );
               return (
@@ -293,7 +294,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ records }) => {
             <tbody className="divide-y divide-slate-100">
               {stats.servants.map((s) => {
                 const reminderUrl = buildPersonalWhatsAppUrl(
-                  null,
+                  servantPhones[s.name] || null,
                   buildServantReminderWhatsAppMessage(s.name, s.total, s.neglected14d)
                 );
                 const rateBarColor =

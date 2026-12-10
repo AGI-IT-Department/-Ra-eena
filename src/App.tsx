@@ -11,6 +11,7 @@ import {
   KeyRound,
   LogOut,
   MessageCircle,
+  Phone,
   Search,
   Settings,
   UserPlus,
@@ -38,6 +39,7 @@ import {
   isMissingInfo,
   isNeglectedYouth,
   normalizeDigits,
+  normalizeUAEPhone,
 } from './utils/helpers';
 import { exportVisitationExcel } from './utils/excel';
 import { RaeenaLogo } from './components/RaeenaLogo';
@@ -97,6 +99,7 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>({
     admin_pin: '1234',
     servant_pins: {},
+    servant_phones: {},
     whatsapp_templates: DEFAULT_WHATSAPP_TEMPLATES,
   });
   const [session, setSession] = useState<AuthSession | null>(() => readStoredSession());
@@ -163,12 +166,16 @@ export default function App() {
       const clean = name.trim();
       if (clean) set.add(clean);
     });
+    Object.keys(settings.servant_phones || {}).forEach((name) => {
+      const clean = name.trim();
+      if (clean) set.add(clean);
+    });
     records.forEach((r) => {
       const name = r.servant_name?.trim();
       if (name) set.add(name);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'ar'));
-  }, [records, settings.servant_pins]);
+  }, [records, settings.servant_pins, settings.servant_phones]);
 
   const existingYouthCodes = useMemo(() => {
     return new Set(records.map((r) => r.youth_code));
@@ -460,12 +467,35 @@ export default function App() {
     showToast(`تم تحديث الرقم السري للخادم ${servantName}.`);
   };
 
+  const handleUpdateServantPhone = async (servantName: string, newPhone: string) => {
+    const normalized = normalizeUAEPhone(newPhone);
+    const nextPhones = { ...(settings.servant_phones || {}) };
+    if (normalized) {
+      nextPhones[servantName] = normalized;
+    } else {
+      delete nextPhones[servantName];
+    }
+    const saved = await dataService.saveSettings({
+      ...settings,
+      servant_phones: nextPhones,
+    });
+    setSettings(saved);
+    showToast(
+      normalized
+        ? `تم حفظ رقم تليفون الخادم ${servantName} بنجاح.`
+        : `تم مسح رقم تليفون الخادم ${servantName}.`
+    );
+  };
+
   const handleUpdateServantAccount = async (
     oldName: string,
-    updates: { newName: string; newPin?: string }
+    updates: { newName: string; newPhone: string; newPin?: string }
   ) => {
     const cleanNewName = updates.newName.trim();
     const renamed = cleanNewName && cleanNewName !== oldName;
+    const normalizedPhone = normalizeUAEPhone(updates.newPhone);
+    const oldPhone = normalizeUAEPhone(settings.servant_phones?.[oldName] || '');
+    const phoneChanged = normalizedPhone !== oldPhone;
 
     if (renamed) {
       await dataService.renameServant(oldName, cleanNewName);
@@ -483,9 +513,20 @@ export default function App() {
     }
     nextPins[cleanNewName] = updates.newPin || existingPin;
 
+    const nextPhones = { ...(settings.servant_phones || {}) };
+    if (renamed) {
+      delete nextPhones[oldName];
+    }
+    if (normalizedPhone) {
+      nextPhones[cleanNewName] = normalizedPhone;
+    } else {
+      delete nextPhones[cleanNewName];
+    }
+
     const savedSettings = await dataService.saveSettings({
       ...settings,
       servant_pins: nextPins,
+      servant_phones: nextPhones,
     });
     setSettings(savedSettings);
 
@@ -495,20 +536,29 @@ export default function App() {
       localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
     }
 
-    if (renamed && updates.newPin) {
-      showToast(`تم تحديث اسمك إلى «${cleanNewName}» وتغيير الرقم السري بنجاح.`);
-    } else if (renamed) {
-      showToast(`تم تعديل اسم الخادم إلى «${cleanNewName}» بنجاح.`);
-    } else {
-      showToast('تم تغيير الرقم السري الخاص بك بنجاح.');
-    }
+    const changedParts: string[] = [];
+    if (phoneChanged) changedParts.push('رقم التليفون');
+    if (renamed) changedParts.push(`الاسم إلى «${cleanNewName}»`);
+    if (updates.newPin) changedParts.push('الرقم السري');
+
+    showToast(
+      changedParts.length > 0
+        ? `تم تحديث ${changedParts.join(' و')} بنجاح.`
+        : 'تم حفظ بيانات حسابك بنجاح.'
+    );
   };
 
-  const handleAddServant = async (servantName: string, pin: string) => {
+  const handleAddServant = async (servantName: string, pin: string, phone?: string) => {
     const cleanName = servantName.trim();
+    const normalizedPhone = normalizeUAEPhone(phone || '');
+    const nextPhones = { ...(settings.servant_phones || {}) };
+    if (normalizedPhone) {
+      nextPhones[cleanName] = normalizedPhone;
+    }
     const nextSettings: AppSettings = {
       ...settings,
       servant_pins: { ...settings.servant_pins, [cleanName]: pin || '0000' },
+      servant_phones: nextPhones,
     };
     const saved = await dataService.saveSettings(nextSettings);
     setSettings(saved);
@@ -518,9 +568,12 @@ export default function App() {
   const handleRemoveServant = async (servantName: string) => {
     const nextPins = { ...settings.servant_pins };
     delete nextPins[servantName];
+    const nextPhones = { ...(settings.servant_phones || {}) };
+    delete nextPhones[servantName];
     const saved = await dataService.saveSettings({
       ...settings,
       servant_pins: nextPins,
+      servant_phones: nextPhones,
     });
     setSettings(saved);
     showToast(`تم حذف الخادم ${servantName}.`);
@@ -698,7 +751,7 @@ export default function App() {
                 className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-blue-900/20 bg-blue-900/5 text-xs font-bold text-blue-900 hover:bg-blue-900/10 transition-colors cursor-pointer"
               >
                 <KeyRound className="w-4 h-4 shrink-0" />
-                <span>تعديل اسمي ورقمي السري</span>
+                <span>تعديل بياناتي ورقمي السري</span>
               </button>
             )}
             <PWAInstallButton variant="full" />
@@ -811,10 +864,29 @@ export default function App() {
                     className="min-h-[44px] self-start sm:self-auto flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs sm:text-sm font-bold text-blue-900 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <KeyRound className="w-4 h-4 shrink-0" />
-                    <span>تعديل اسمي ورقمي السري</span>
+                    <span>تعديل بياناتي ورقمي السري</span>
                   </button>
                 )}
               </div>
+
+              {/* Subtle Phone Registration Nudge for Servants who haven't saved their phone yet */}
+              {!isAdmin && session.servantName && !settings.servant_phones?.[session.servantName] && (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/75 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 text-emerald-950">
+                    <Phone className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <p className="text-xs sm:text-sm font-semibold">
+                      رقم تليفونك غير مسجل بعد — سجّله الآن ليتمكن أمين الخدمة من التواصل معك على واتساب بسهولة
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setServantPinModalOpen(true)}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
+                  >
+                    تسجيل رقمي الآن
+                  </button>
+                </div>
+              )}
 
               {/* Pending Archive Requests Approval Banner (Admin only) */}
               {isAdmin && pendingArchiveRecords.length > 0 && (
@@ -1244,6 +1316,7 @@ export default function App() {
               settings={settings}
               allServants={distinctServants}
               onUpdateServantPin={handleUpdateServantPin}
+              onUpdateServantPhone={handleUpdateServantPhone}
               onAddServant={handleAddServant}
               onRemoveServant={handleRemoveServant}
               onTransferServantYouth={handleTransferServantYouth}
@@ -1263,14 +1336,17 @@ export default function App() {
           {isAdmin && adminTab === 'import_export' && (
             <ImportExportTab
               allRecords={records}
-              filteredRecords={filteredRecords}
+              allServants={distinctServants}
+              settings={settings}
               onApplyImport={handleApplyImport}
               onToast={showToast}
             />
           )}
 
           {/* ADMIN ANALYTICS TAB */}
-          {isAdmin && adminTab === 'analytics' && <AnalyticsTab records={records} />}
+          {isAdmin && adminTab === 'analytics' && (
+            <AnalyticsTab records={records} servantPhones={settings.servant_phones} />
+          )}
 
           {/* ADMIN SETTINGS TAB */}
           {isAdmin && adminTab === 'settings' && (
@@ -1354,6 +1430,7 @@ export default function App() {
         <ServantPinModal
           open={servantPinModalOpen}
           servantName={session.servantName}
+          currentPhone={settings.servant_phones?.[session.servantName] || ''}
           allServantNames={distinctServants}
           currentExpectedPin={settings.servant_pins[session.servantName] || '0000'}
           onClose={() => setServantPinModalOpen(false)}
