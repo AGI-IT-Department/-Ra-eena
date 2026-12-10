@@ -12,6 +12,7 @@ import {
   Trash2,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import type { AppSettings, YouthRecord } from '../types/visitation';
 import {
@@ -60,6 +61,7 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
   const [savedServant, setSavedServant] = useState<string | null>(null);
   const [editingPhones, setEditingPhones] = useState<Record<string, string>>({});
   const [savedPhoneServant, setSavedPhoneServant] = useState<string | null>(null);
+  const [activeEditor, setActiveEditor] = useState<Record<string, 'phone' | 'pin' | null>>({});
 
   const isSearchActive = search.trim().length > 0;
 
@@ -160,6 +162,7 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
     const cleanPin = normalizeDigits(rawPin).trim();
     if (cleanPin.length < 4) return;
     await onUpdateServantPin(servantName, cleanPin);
+    setActiveEditor((prev) => ({ ...prev, [servantName]: null }));
     setSavedServant(servantName);
     setTimeout(() => setSavedServant(null), 2000);
   };
@@ -172,6 +175,7 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
     const normalized = normalizeUAEPhone(rawPhone);
     await onUpdateServantPhone(servantName, normalized);
     setEditingPhones((prev) => ({ ...prev, [servantName]: normalized }));
+    setActiveEditor((prev) => ({ ...prev, [servantName]: null }));
     setSavedPhoneServant(servantName);
     setTimeout(() => setSavedPhoneServant(null), 2000);
   };
@@ -576,71 +580,167 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                   </div>
                 </div>
 
-                {/* Compact Phone & PIN Editor Block */}
-                <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-2.5 space-y-2">
-                  <div className="flex items-center gap-1.5">
-                    <div className="relative flex-1 min-w-0">
-                      <input
-                        type="tel"
-                        value={currentPhone}
-                        onChange={(e) =>
-                          setEditingPhones((prev) => ({ ...prev, [servant.name]: e.target.value }))
-                        }
-                        dir="ltr"
-                        placeholder="رقم تليفون الخادم (501234567)"
-                        aria-label={`رقم تليفون الخادم ${servant.name}`}
-                        className="w-full min-h-[38px] rounded-xl border border-slate-200 bg-white pr-8 pl-2.5 text-left font-code text-xs font-semibold text-slate-900 focus:border-blue-900 focus:outline-none"
-                      />
-                      <Phone className="w-3.5 h-3.5 text-emerald-600 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleSavePhone(servant.name)}
-                      className="min-h-[38px] min-w-[78px] px-3 rounded-xl bg-emerald-700 text-white text-[11px] font-bold hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 flex items-center justify-center gap-1 cursor-pointer"
-                    >
-                      {savedPhoneServant === servant.name ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" />
-                          <span>تم</span>
-                        </>
-                      ) : (
-                        <span>حفظ الرقم</span>
-                      )}
-                    </button>
-                  </div>
+                {/* Two Compact Buttons for Phone & PIN (Open Textbox Only on Click) */}
+                {(() => {
+                  const openEditor = activeEditor[servant.name] || null;
+                  const toggleEditor = (field: 'phone' | 'pin') => {
+                    setActiveEditor((prev) => ({
+                      ...prev,
+                      [servant.name]: prev[servant.name] === field ? null : field,
+                    }));
+                  };
 
-                  <div className="flex items-center gap-1.5">
-                    <div className="relative flex-1 min-w-0">
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={8}
-                        value={currentPin}
-                        onChange={(e) =>
-                          setEditingPins((prev) => ({ ...prev, [servant.name]: e.target.value }))
-                        }
-                        dir="ltr"
-                        aria-label={`الرقم السري للخادم ${servant.name}`}
-                        className="w-full min-h-[38px] rounded-xl border border-slate-200 bg-white px-8 text-center font-code text-xs font-bold tracking-[0.2em] text-slate-900 focus:border-blue-900 focus:outline-none"
-                      />
-                      <KeyRound className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleSavePin(servant.name)}
-                      className="min-h-[38px] min-w-[78px] px-3 rounded-xl bg-slate-900 text-white text-[11px] font-bold hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 flex items-center justify-center gap-1 cursor-pointer"
-                    >
-                      {savedServant === servant.name ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" />
-                          <span>تم</span>
-                        </>
-                      ) : (
-                        <span>حفظ PIN</span>
+                  return (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => toggleEditor('phone')}
+                          aria-expanded={openEditor === 'phone'}
+                          className={`min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl border text-[11px] sm:text-xs font-bold transition-colors px-2.5 cursor-pointer ${
+                            openEditor === 'phone'
+                              ? 'border-emerald-700 bg-emerald-700 text-white'
+                              : savedPhoneServant === servant.name
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                              : 'border-slate-200 bg-slate-50/80 text-slate-700 hover:border-emerald-300 hover:bg-emerald-50/60 hover:text-emerald-800'
+                          }`}
+                        >
+                          {savedPhoneServant === servant.name ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 shrink-0" />
+                              <span>تم حفظ الرقم</span>
+                            </>
+                          ) : (
+                            <>
+                              <Phone className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">
+                                {savedPhone ? 'تعديل الرقم' : 'إضافة رقم'}
+                              </span>
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleEditor('pin')}
+                          aria-expanded={openEditor === 'pin'}
+                          className={`min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl border text-[11px] sm:text-xs font-bold transition-colors px-2.5 cursor-pointer ${
+                            openEditor === 'pin'
+                              ? 'border-slate-900 bg-slate-900 text-white'
+                              : savedServant === servant.name
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                              : 'border-slate-200 bg-slate-50/80 text-slate-700 hover:border-slate-400 hover:bg-slate-100'
+                          }`}
+                        >
+                          {savedServant === servant.name ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 shrink-0" />
+                              <span>تم حفظ PIN</span>
+                            </>
+                          ) : (
+                            <>
+                              <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">تعديل PIN</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {openEditor === 'phone' && (
+                        <div className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/50 p-2">
+                          <div className="relative flex-1 min-w-0">
+                            <input
+                              type="tel"
+                              autoFocus
+                              value={currentPhone}
+                              onChange={(e) =>
+                                setEditingPhones((prev) => ({
+                                  ...prev,
+                                  [servant.name]: e.target.value,
+                                }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void handleSavePhone(servant.name);
+                                } else if (e.key === 'Escape') {
+                                  toggleEditor('phone');
+                                }
+                              }}
+                              dir="ltr"
+                              placeholder="501234567"
+                              aria-label={`رقم تليفون الخادم ${servant.name}`}
+                              className="w-full min-h-[38px] rounded-xl border border-emerald-200 bg-white pr-8 pl-2.5 text-left font-code text-xs font-semibold text-slate-900 focus:border-emerald-700 focus:outline-none"
+                            />
+                            <Phone className="w-3.5 h-3.5 text-emerald-600 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleSavePhone(servant.name)}
+                            className="min-h-[38px] px-3 rounded-xl bg-emerald-700 text-white text-[11px] font-bold hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            حفظ
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleEditor('phone')}
+                            aria-label="إغلاق تعديل الرقم"
+                            className="min-h-[38px] min-w-[34px] flex items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-slate-800 cursor-pointer shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       )}
-                    </button>
-                  </div>
-                </div>
+
+                      {openEditor === 'pin' && (
+                        <div className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 p-2">
+                          <div className="relative flex-1 min-w-0">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={8}
+                              autoFocus
+                              value={currentPin}
+                              onChange={(e) =>
+                                setEditingPins((prev) => ({
+                                  ...prev,
+                                  [servant.name]: e.target.value,
+                                }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void handleSavePin(servant.name);
+                                } else if (e.key === 'Escape') {
+                                  toggleEditor('pin');
+                                }
+                              }}
+                              dir="ltr"
+                              aria-label={`الرقم السري للخادم ${servant.name}`}
+                              className="w-full min-h-[38px] rounded-xl border border-slate-300 bg-white px-8 text-center font-code text-xs font-bold tracking-[0.2em] text-slate-900 focus:border-blue-900 focus:outline-none"
+                            />
+                            <KeyRound className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleSavePin(servant.name)}
+                            className="min-h-[38px] px-3 rounded-xl bg-slate-900 text-white text-[11px] font-bold hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            حفظ
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleEditor('pin')}
+                            aria-label="إغلاق تعديل الرقم السري"
+                            className="min-h-[38px] min-w-[34px] flex items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-slate-800 cursor-pointer shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Compact Side-by-Side WhatsApp & Transfer Actions */}
                 <div className="space-y-2">
