@@ -481,7 +481,7 @@ export function buildServantWeeklyShareMessage(
     lines.push('', 'لم يتم تسجيل متابعات خلال آخر 7 أيام بعد.');
   }
 
-  lines.push('', `🤍 ربنا يفرّح قلوبكم بالخدمة، وتعيشوا وتفتقدوا كل أسبوع 🙏`);
+  lines.push('', `راعِينا | Raeena — نفتقد بمحبة، ونتابع بأمانة 🙏`);
 
   return lines.join('\n');
 }
