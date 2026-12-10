@@ -1,10 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Archive,
   BarChart3,
   Bell,
   BellRing,
-  Check,
   CheckCircle2,
   ChevronDown,
   ClipboardList,
@@ -252,15 +250,29 @@ export default function App() {
     };
   }, [activeMetricBaseRecords, archivedMetricBaseRecords, neglectedDays]);
 
+  const scopedActiveRecords = useMemo(
+    () => scopedRecords.filter((r) => !isArchivedRecord(r)),
+    [scopedRecords]
+  );
+
+  const isAdminSession = session?.role === 'admin';
+
   const todayAlerts = useMemo(
-    () => collectTodayAlerts(activeMetricBaseRecords),
-    [activeMetricBaseRecords]
+    () =>
+      collectTodayAlerts(scopedActiveRecords, {
+        includePendingArchives: isAdminSession,
+      }),
+    [scopedActiveRecords, isAdminSession]
   );
 
   const totalTodayAlerts =
+    todayAlerts.pendingArchiveRequests.length +
     todayAlerts.birthdaysToday.length +
     todayAlerts.followUpsToday.length +
     todayAlerts.overdueFollowUps.length;
+
+  const hasPriorityArchiveAlerts =
+    isAdminSession && todayAlerts.pendingArchiveRequests.length > 0;
 
   const notificationScopeKey = session
     ? session.role === 'admin'
@@ -279,14 +291,15 @@ export default function App() {
       setNotificationPermission(nextPerm);
       if (nextPerm === 'granted') {
         const sent = await dispatchDailyNotifications(
-          activeMetricBaseRecords,
-          notificationScopeKey || 'user'
+          scopedActiveRecords,
+          notificationScopeKey || 'user',
+          { includePendingArchives: isAdminSession }
         );
         setAlertsDismissed(false);
         showToast(
           sent > 0
             ? `تم تفعيل الإشعارات بنجاح وإرسال ${sent} تنبيه لليوم.`
-            : 'تم تفعيل إشعارات أعياد الميلاد وتذكير المتابعات بنجاح.'
+            : 'تم تفعيل إشعارات التطبيق بنجاح.'
         );
       } else if (nextPerm === 'denied') {
         showToast('الإشعارات محظورة من إعدادات المتصفح — يمكنك تفعيلها من إعدادات الموقع.');
@@ -294,7 +307,13 @@ export default function App() {
     } finally {
       setEnablingNotifications(false);
     }
-  }, [activeMetricBaseRecords, notificationPermission, notificationScopeKey, showToast]);
+  }, [
+    isAdminSession,
+    notificationPermission,
+    notificationScopeKey,
+    scopedActiveRecords,
+    showToast,
+  ]);
 
   const handleBellClick = useCallback(() => {
     if (notificationPermission === 'default') {
@@ -309,30 +328,39 @@ export default function App() {
     if (totalTodayAlerts > 0) {
       setAlertsDismissed((prev) => !prev);
       if (notificationPermission === 'granted') {
-        void dispatchDailyNotifications(activeMetricBaseRecords, notificationScopeKey || 'user');
+        void dispatchDailyNotifications(
+          scopedActiveRecords,
+          notificationScopeKey || 'user',
+          { includePendingArchives: isAdminSession }
+        );
       }
     } else {
       showToast(
         notificationPermission === 'granted'
-          ? 'الإشعارات مفعّلة — لا توجد أعياد ميلاد أو مواعيد متابعة اليوم.'
-          : 'لا توجد أعياد ميلاد أو مواعيد متابعة اليوم.'
+          ? 'الإشعارات مفعّلة — لا توجد طلبات أرشفة أو أعياد ميلاد أو مواعيد متابعة اليوم.'
+          : 'لا توجد إشعارات أو تذكيرات لليوم.'
       );
     }
   }, [
-    activeMetricBaseRecords,
     handleEnableNotifications,
+    isAdminSession,
     notificationPermission,
     notificationScopeKey,
+    scopedActiveRecords,
     showToast,
     totalTodayAlerts,
   ]);
 
   useEffect(() => {
     if (!session || loading || notificationPermission !== 'granted') return;
-    if (activeMetricBaseRecords.length === 0) return;
+    if (scopedActiveRecords.length === 0) return;
 
     const runDispatch = () => {
-      void dispatchDailyNotifications(activeMetricBaseRecords, notificationScopeKey || 'user');
+      void dispatchDailyNotifications(
+        scopedActiveRecords,
+        notificationScopeKey || 'user',
+        { includePendingArchives: isAdminSession }
+      );
     };
 
     runDispatch();
@@ -350,7 +378,14 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibility);
       window.clearInterval(intervalId);
     };
-  }, [activeMetricBaseRecords, loading, notificationPermission, notificationScopeKey, session]);
+  }, [
+    isAdminSession,
+    loading,
+    notificationPermission,
+    notificationScopeKey,
+    scopedActiveRecords,
+    session,
+  ]);
 
   // Apply filter pills, servant dropdown, search, and priority sorting
   const filteredRecords = useMemo(() => {
@@ -924,6 +959,33 @@ export default function App() {
             </div>
           )}
 
+          {/* Unified Priority Notifications Banner (Priority #1: Admin pending archive requests, then Birthdays & Follow-ups) */}
+          {!alertsDismissed && totalTodayAlerts > 0 && (
+            <div className="mb-4">
+              <NotificationsBanner
+                pendingArchiveRequests={isAdmin ? todayAlerts.pendingArchiveRequests : []}
+                birthdaysToday={todayAlerts.birthdaysToday}
+                followUpsToday={todayAlerts.followUpsToday}
+                overdueFollowUps={todayAlerts.overdueFollowUps}
+                permission={notificationPermission}
+                enabling={enablingNotifications}
+                busyArchiveCode={busyArchiveCode}
+                onEnableNotifications={handleEnableNotifications}
+                onOpenFollowUp={(rec) => {
+                  setEditingTab('timeline');
+                  setEditingRecord(rec);
+                }}
+                onOpenYouthDetails={(rec) => {
+                  setEditingTab('details');
+                  setEditingRecord(rec);
+                }}
+                onApproveArchive={isAdmin ? handleApproveArchive : undefined}
+                onRejectArchive={isAdmin ? handleRejectArchive : undefined}
+                onDismiss={() => setAlertsDismissed(true)}
+              />
+            </div>
+          )}
+
           {/* FOLLOW-UP VIEW (Servant default + Admin 'followup' tab) */}
           {(!isAdmin || adminTab === 'followup') && (
             <div className="space-y-5">
@@ -935,40 +997,42 @@ export default function App() {
                   </h1>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {/* App Notifications Bell */}
-                    <button
-                      type="button"
-                      onClick={handleBellClick}
-                      disabled={enablingNotifications}
-                      title={
-                        notificationPermission === 'granted'
-                          ? 'إشعارات أعياد الميلاد ومتابعات اليوم مفعّلة'
-                          : 'تفعيل إشعارات أعياد الميلاد ومتابعات اليوم'
-                      }
-                      aria-label="إشعارات وتذكيرات اليوم"
-                      className={`relative min-h-[34px] min-w-[34px] sm:min-h-[38px] sm:px-2.5 px-2 flex items-center justify-center gap-1 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
-                        totalTodayAlerts > 0
-                          ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                          : notificationPermission === 'granted'
-                          ? 'border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100/70'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      {totalTodayAlerts > 0 ? (
-                        <BellRing className="w-4 h-4 shrink-0" />
-                      ) : (
-                        <Bell className="w-4 h-4 shrink-0" />
-                      )}
-                      {totalTodayAlerts > 0 ? (
-                        <span className="font-code text-[11px] font-extrabold tabular-nums">
-                          {totalTodayAlerts}
-                        </span>
-                      ) : (
-                        notificationPermission === 'default' && (
-                          <span className="w-2 h-2 rounded-full bg-amber-500 absolute -top-0.5 -left-0.5 ring-2 ring-white" />
-                        )
-                      )}
-                    </button>
+                    {/* App Notifications Bell (for Servants in Follow-up; Admin bell lives in Analytics) */}
+                    {!isAdmin && (
+                      <button
+                        type="button"
+                        onClick={handleBellClick}
+                        disabled={enablingNotifications}
+                        title={
+                          notificationPermission === 'granted'
+                            ? 'إشعارات التطبيق مفعّلة'
+                            : 'تفعيل إشعارات التطبيق'
+                        }
+                        aria-label="إشعارات وتذكيرات اليوم"
+                        className={`relative min-h-[34px] min-w-[34px] sm:min-h-[38px] sm:px-2.5 px-2 flex items-center justify-center gap-1 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                          totalTodayAlerts > 0
+                            ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                            : notificationPermission === 'granted'
+                            ? 'border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100/70'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {totalTodayAlerts > 0 ? (
+                          <BellRing className="w-4 h-4 shrink-0" />
+                        ) : (
+                          <Bell className="w-4 h-4 shrink-0" />
+                        )}
+                        {totalTodayAlerts > 0 ? (
+                          <span className="font-code text-[11px] font-extrabold tabular-nums">
+                            {totalTodayAlerts}
+                          </span>
+                        ) : (
+                          notificationPermission === 'default' && (
+                            <span className="w-2 h-2 rounded-full bg-amber-500 absolute -top-0.5 -left-0.5 ring-2 ring-white" />
+                          )
+                        )}
+                      </button>
+                    )}
 
                     {isAdmin ? (
                       <>
@@ -1033,96 +1097,6 @@ export default function App() {
                     تسجيل رقمي الآن
                   </button>
                 </div>
-              )}
-
-              {/* Pending Archive Requests Approval Banner (Admin only) */}
-              {isAdmin && pendingArchiveRecords.length > 0 && (
-                <section
-                  aria-label="طلبات أرشفة بانتظار الموافقة"
-                  className="rounded-2xl border border-amber-300 bg-amber-50/90 p-4 space-y-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-amber-950">
-                      <Archive className="w-4 h-4 text-amber-700 shrink-0" />
-                      <h2 className="text-sm font-extrabold">
-                        طلبات نقل للأرشيف بانتظار موافقتك ({pendingArchiveRecords.length})
-                      </h2>
-                    </div>
-                    <span className="text-[11px] font-semibold text-amber-800">
-                      الموافقة تخفي الشاب من قائمة الخادم وتحتفظ به في الأرشيف
-                    </span>
-                  </div>
-
-                  <div className="space-y-2">
-                    {pendingArchiveRecords.map((req) => {
-                      const isBusy = busyArchiveCode === req.youth_code;
-                      return (
-                        <div
-                          key={req.youth_code}
-                          className="rounded-xl bg-white border border-amber-200/90 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingTab('details');
-                                  setEditingRecord(req);
-                                }}
-                                className="text-sm font-bold text-blue-950 hover:underline cursor-pointer"
-                              >
-                                {req.youth_name}
-                              </button>
-                              <span className="text-xs text-slate-500">
-                                · الخادم: <strong className="text-slate-700">{req.archive_requested_by || req.servant_name}</strong>
-                              </span>
-                            </div>
-                            <p className="text-xs text-amber-900">
-                              <span className="font-bold">السبب:</span> {req.archive_reason || 'غير محدد'}
-                            </p>
-                          </div>
-
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => void handleApproveArchive(req)}
-                              className="min-h-[40px] px-3.5 rounded-xl bg-rose-700 text-white text-xs font-bold hover:bg-rose-800 disabled:opacity-60 transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                            >
-                              <Check className="w-3.5 h-3.5 shrink-0" />
-                              <span>{isBusy ? 'جاري...' : 'موافقة وأرشفة'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => void handleRejectArchive(req)}
-                              className="min-h-[40px] px-3.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
-                            >
-                              رفض
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
-
-              {/* Same-Day Birthday & Scheduled Follow-up Notifications Banner */}
-              {!alertsDismissed && totalTodayAlerts > 0 && (
-                <NotificationsBanner
-                  birthdaysToday={todayAlerts.birthdaysToday}
-                  followUpsToday={todayAlerts.followUpsToday}
-                  overdueFollowUps={todayAlerts.overdueFollowUps}
-                  permission={notificationPermission}
-                  enabling={enablingNotifications}
-                  onEnableNotifications={handleEnableNotifications}
-                  onOpenFollowUp={(rec) => {
-                    setEditingTab('timeline');
-                    setEditingRecord(rec);
-                  }}
-                  onDismiss={() => setAlertsDismissed(true)}
-                />
               )}
 
               {/* Compact 6 Single-Line Interactive Stat Cards */}
@@ -1488,12 +1462,51 @@ export default function App() {
             />
           )}
 
-          {/* ADMIN ANALYTICS TAB (First & default tab for Admin) */}
+          {/* ADMIN ANALYTICS TAB (First & default tab for Admin — includes Notification Bell) */}
           {isAdmin && adminTab === 'analytics' && (
             <AnalyticsTab
               records={records}
               allServants={distinctServants}
               servantPhones={settings.servant_phones}
+              headerAction={
+                <button
+                  type="button"
+                  onClick={handleBellClick}
+                  disabled={enablingNotifications}
+                  aria-label="إشعارات وتذكيرات اليوم"
+                  title={
+                    hasPriorityArchiveAlerts
+                      ? `طلبات أرشفة بانتظار موافقتك (${todayAlerts.pendingArchiveRequests.length})`
+                      : notificationPermission === 'granted'
+                      ? 'إشعارات التطبيق مفعّلة'
+                      : 'تفعيل إشعارات التطبيق'
+                  }
+                  className={`relative min-h-[38px] min-w-[38px] px-2.5 flex items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                    hasPriorityArchiveAlerts
+                      ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                      : totalTodayAlerts > 0
+                      ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      : notificationPermission === 'granted'
+                      ? 'border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100/70'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {totalTodayAlerts > 0 ? (
+                    <BellRing className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Bell className="w-4 h-4 shrink-0" />
+                  )}
+                  {totalTodayAlerts > 0 ? (
+                    <span className="font-code text-xs font-extrabold tabular-nums">
+                      {totalTodayAlerts}
+                    </span>
+                  ) : (
+                    notificationPermission === 'default' && (
+                      <span className="w-2 h-2 rounded-full bg-amber-500 absolute -top-0.5 -left-0.5 ring-2 ring-white" />
+                    )
+                  )}
+                </button>
+              }
               onJumpToFilter={(filter) => {
                 setServantFilter('all');
                 setActiveFilter(filter);
@@ -1503,15 +1516,17 @@ export default function App() {
             />
           )}
 
-          {/* ADMIN SETTINGS TAB (Includes Smart Excel Import/Export card) */}
+          {/* ADMIN SETTINGS TAB (Includes Smart Excel Import/Export & Archive cards) */}
           {isAdmin && adminTab === 'settings' && (
             <SettingsTab
               settings={settings}
               isOnlineDatabase={isOnlineDb}
               allRecords={records}
               allServants={distinctServants}
+              busyArchiveCode={busyArchiveCode}
               onUpdateAdminPin={handleUpdateAdminPin}
               onApplyImport={handleApplyImport}
+              onRestoreArchived={handleRestoreArchived}
               onToast={showToast}
               onResetSampleData={handleResetSampleData}
             />

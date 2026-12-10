@@ -56,6 +56,7 @@ export interface YouthRecord {
   archive_requested_by?: string;
   archive_requested_at?: string;
   archived_at?: string;
+  added_at?: string; // YYYY-MM-DD date added to the program
 }
 
 export interface AppSettings {
@@ -94,13 +95,21 @@ export const ARCHIVE_REASON_CHIPS = [
   'أخرى',
 ] as const;
 
+export interface DuplicateImportItem {
+  youth_code: string;
+  youth_name: string;
+  reason: string;
+}
+
 export interface ImportSummary {
   added: number;
   updated: number;
   skipped: number;
+  duplicates: DuplicateImportItem[];
   total: number;
   markedAsLatest: boolean;
   fileName: string;
+  addedDate: string;
 }
 
 export const EXCEL_COLUMNS: Array<{ key: keyof YouthRecord; header: string }> = [

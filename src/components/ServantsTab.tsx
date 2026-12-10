@@ -462,128 +462,124 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
             return (
               <div
                 key={servant.name}
-                className="bg-white rounded-2xl border border-blue-900/25 shadow-xs p-5 flex flex-col justify-between gap-4"
+                className="bg-white rounded-2xl border border-blue-900/25 shadow-xs p-3.5 sm:p-4 space-y-3"
               >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => toggleServantExpand(servant.name)}
-                      aria-expanded={true}
-                      className="min-w-0 flex-1 text-right cursor-pointer group"
-                      title="اضغط لإغلاق البطاقة"
-                    >
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate group-hover:text-blue-900 transition-colors">
-                          {servant.name}
-                        </h3>
-                        <span className="p-0.5 rounded-md bg-slate-100 text-blue-900 group-hover:bg-blue-50 transition-colors shrink-0">
-                          <ChevronDown className="w-4 h-4 rotate-180" />
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                        إجمالي الشباب المسندين: <strong className="text-blue-950">{servant.total}</strong>
-                      </p>
+                {/* Compact Header Row */}
+                <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleServantExpand(servant.name)}
+                    aria-expanded={true}
+                    className="min-w-0 flex-1 text-right cursor-pointer group"
+                    title="اضغط لإغلاق البطاقة"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="text-sm sm:text-base font-extrabold text-slate-900 truncate group-hover:text-blue-900 transition-colors">
+                        {servant.name}
+                      </h3>
+                      <span className="p-0.5 rounded-md bg-slate-100 text-blue-900 group-hover:bg-blue-50 transition-colors shrink-0">
+                        <ChevronDown className="w-3.5 h-3.5 rotate-180" />
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-[11px]">
+                      <span className="font-bold text-blue-950 bg-blue-50/80 border border-blue-200/70 px-1.5 py-0.5 rounded-md tabular-nums">
+                        {servant.total} {servant.total === 1 ? 'شاب' : 'شباب'}
+                      </span>
                       {savedPhone ? (
                         <span
                           dir="ltr"
-                          className="inline-flex items-center gap-1 text-xs font-code font-semibold text-emerald-700 mt-1"
+                          className="inline-flex items-center gap-1 font-code font-semibold text-emerald-700"
                         >
                           <Phone className="w-3 h-3 shrink-0" />
                           <span>{formatPhoneDisplay(savedPhone)}</span>
                         </span>
                       ) : (
-                        <p className="text-[11px] text-amber-700 mt-1">
-                          رقم التليفون غير مسجل — أضفه بالأسفل للمراسلة المباشرة
-                        </p>
+                        <span className="text-amber-700 font-semibold">بدون رقم تليفون</span>
                       )}
+                    </div>
+                  </button>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onOpenAddYouthForServant(servant.name)}
+                      className="min-h-[34px] px-2.5 rounded-xl bg-blue-900 text-white text-[11px] font-bold hover:bg-blue-800 transition-colors flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                      title="إضافة شاب لهذا الخادم"
+                    >
+                      <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                      <span>إضافة شاب</span>
                     </button>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    {servant.total > 0 ? (
                       <button
                         type="button"
-                        onClick={() => onOpenAddYouthForServant(servant.name)}
-                        className="min-h-[38px] px-2.5 rounded-xl bg-blue-900/5 border border-blue-900/15 text-xs font-bold text-blue-900 hover:bg-blue-900/10 transition-colors flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                        title="إضافة شاب لهذا الخادم"
+                        onClick={() => onSelectServantFilter(servant.name)}
+                        className="min-h-[34px] px-2.5 rounded-xl border border-slate-200 bg-white text-[11px] font-bold text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer"
                       >
-                        <UserPlus className="w-3.5 h-3.5" />
-                        <span>إضافة شاب</span>
+                        عرض
                       </button>
-                      {servant.total > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => onSelectServantFilter(servant.name)}
-                          className="min-h-[38px] px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer"
-                        >
-                          عرض
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void onRemoveServant(servant.name)}
-                          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-200 hover:bg-rose-50 transition-colors cursor-pointer"
-                          title="حذف الخادم"
-                          aria-label={`حذف الخادم ${servant.name}`}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Clean tabular metrics row */}
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-4 pt-3.5 border-t border-slate-100 text-xs">
-                    <div>
-                      <p className="text-slate-400">نسبة الافتقاد</p>
-                      <p
-                        className={`font-code text-base font-extrabold tabular-nums mt-0.5 ${
-                          servant.visitationPct >= 70
-                            ? 'text-emerald-700'
-                            : servant.visitationPct > 0
-                            ? 'text-amber-700'
-                            : 'text-rose-700'
-                        }`}
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void onRemoveServant(servant.name)}
+                        className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-200 hover:bg-rose-50 transition-colors cursor-pointer"
+                        title="حذف الخادم"
+                        aria-label={`حذف الخادم ${servant.name}`}
                       >
-                        {servant.visitationPct}%{' '}
-                        <span className="text-[11px] font-semibold text-slate-500">
-                          ({servant.visitedCount}/{servant.total})
-                        </span>
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-slate-400">آخر افتقاد</p>
-                      <p
-                        dir="ltr"
-                        className="font-code text-xs sm:text-sm font-extrabold text-blue-900 tabular-nums mt-1 text-right"
-                      >
-                        {servant.lastVisitationDate || 'لم يفتقد'}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-slate-400">بيانات ناقصة</p>
-                      <p className="text-base font-bold text-amber-700 tabular-nums mt-0.5">
-                        {servant.missing}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-slate-400">غياب 2–3 أسابيع</p>
-                      <p className="text-base font-bold text-blue-900 tabular-nums mt-0.5">
-                        {servant.absent2to3}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-slate-400">مطلوب زيارة</p>
-                      <p className="text-base font-bold text-rose-700 tabular-nums mt-0.5">
-                        {servant.visits}
-                      </p>
-                    </div>
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                {/* Servant Phone, PIN, Selective Transfer & WhatsApp Actions */}
-                <div className="pt-3.5 border-t border-slate-100 space-y-2.5">
-                  {/* Phone Number Editor */}
-                  <div className="flex items-center gap-2">
-                    <div className="relative flex-1">
+                {/* Symmetric 4-Column Compact Metrics Strip */}
+                <div className="grid grid-cols-4 gap-1.5 rounded-xl bg-slate-50/90 border border-slate-200/70 p-2 text-center">
+                  <div className="px-1">
+                    <p className="text-[10px] font-semibold text-slate-500">الافتقاد</p>
+                    <p
+                      className={`font-code text-xs sm:text-sm font-extrabold tabular-nums mt-0.5 ${
+                        servant.visitationPct >= 70
+                          ? 'text-emerald-700'
+                          : servant.visitationPct > 0
+                          ? 'text-amber-700'
+                          : 'text-rose-700'
+                      }`}
+                    >
+                      {servant.visitationPct}%
+                    </p>
+                    <p className="font-code text-[10px] text-slate-400 tabular-nums">
+                      {servant.visitedCount}/{servant.total}
+                    </p>
+                  </div>
+
+                  <div className="px-1 border-r border-slate-200/70">
+                    <p className="text-[10px] font-semibold text-slate-500">آخر افتقاد</p>
+                    <p
+                      dir="ltr"
+                      className="font-code text-[11px] sm:text-xs font-extrabold text-blue-900 tabular-nums mt-1 truncate"
+                    >
+                      {servant.lastVisitationDate || '—'}
+                    </p>
+                  </div>
+
+                  <div className="px-1 border-r border-slate-200/70">
+                    <p className="text-[10px] font-semibold text-slate-500">ناقص</p>
+                    <p className="font-code text-xs sm:text-sm font-extrabold text-amber-700 tabular-nums mt-0.5">
+                      {servant.missing}
+                    </p>
+                  </div>
+
+                  <div className="px-1 border-r border-slate-200/70">
+                    <p className="text-[10px] font-semibold text-slate-500">زيارة</p>
+                    <p className="font-code text-xs sm:text-sm font-extrabold text-rose-700 tabular-nums mt-0.5">
+                      {servant.visits}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Compact Phone & PIN Editor Block */}
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-2.5 space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <div className="relative flex-1 min-w-0">
                       <input
                         type="tel"
                         value={currentPhone}
@@ -591,21 +587,21 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                           setEditingPhones((prev) => ({ ...prev, [servant.name]: e.target.value }))
                         }
                         dir="ltr"
-                        placeholder="رقم تليفون الخادم (مثال: 501234567)"
+                        placeholder="رقم تليفون الخادم (501234567)"
                         aria-label={`رقم تليفون الخادم ${servant.name}`}
-                        className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 pr-9 pl-3 text-left font-code text-xs sm:text-sm font-semibold text-slate-900 focus:bg-white focus:border-blue-900 focus:outline-none"
+                        className="w-full min-h-[38px] rounded-xl border border-slate-200 bg-white pr-8 pl-2.5 text-left font-code text-xs font-semibold text-slate-900 focus:border-blue-900 focus:outline-none"
                       />
-                      <Phone className="w-4 h-4 text-emerald-600 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Phone className="w-3.5 h-3.5 text-emerald-600 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     </div>
                     <button
                       type="button"
                       onClick={() => void handleSavePhone(servant.name)}
-                      className="min-h-[42px] px-3.5 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[38px] min-w-[78px] px-3 rounded-xl bg-emerald-700 text-white text-[11px] font-bold hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 flex items-center justify-center gap-1 cursor-pointer"
                     >
                       {savedPhoneServant === servant.name ? (
                         <>
                           <Check className="w-3.5 h-3.5" />
-                          <span>تم الحفظ</span>
+                          <span>تم</span>
                         </>
                       ) : (
                         <span>حفظ الرقم</span>
@@ -613,9 +609,8 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                     </button>
                   </div>
 
-                  {/* PIN Editor */}
-                  <div className="flex items-center gap-2">
-                    <div className="relative flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <div className="relative flex-1 min-w-0">
                       <input
                         type="text"
                         inputMode="numeric"
@@ -626,35 +621,38 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                         }
                         dir="ltr"
                         aria-label={`الرقم السري للخادم ${servant.name}`}
-                        className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-9 text-center font-code text-sm font-semibold text-slate-900 focus:bg-white focus:border-blue-900 focus:outline-none"
+                        className="w-full min-h-[38px] rounded-xl border border-slate-200 bg-white px-8 text-center font-code text-xs font-bold tracking-[0.2em] text-slate-900 focus:border-blue-900 focus:outline-none"
                       />
-                      <KeyRound className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <KeyRound className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     </div>
                     <button
                       type="button"
                       onClick={() => handleSavePin(servant.name)}
-                      className="min-h-[42px] px-4 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[38px] min-w-[78px] px-3 rounded-xl bg-slate-900 text-white text-[11px] font-bold hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 flex items-center justify-center gap-1 cursor-pointer"
                     >
                       {savedServant === servant.name ? (
                         <>
                           <Check className="w-3.5 h-3.5" />
-                          <span>تم الحفظ</span>
+                          <span>تم</span>
                         </>
                       ) : (
                         <span>حفظ PIN</span>
                       )}
                     </button>
                   </div>
+                </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {/* Compact Side-by-Side WhatsApp & Transfer Actions */}
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
                     <a
                       href={loginWaUrl}
                       target={loginWaUrl.startsWith('http') ? '_blank' : undefined}
                       rel={loginWaUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
-                      className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border border-blue-900/20 bg-blue-900/5 text-blue-950 text-xs font-bold hover:bg-blue-900/10 transition-colors px-3"
+                      className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-blue-900/20 bg-blue-50/70 text-blue-950 text-[11px] sm:text-xs font-bold hover:bg-blue-100/70 transition-colors px-2.5"
                     >
-                      <KeyRound className="w-4 h-4 shrink-0" />
-                      <span>إرسال بيانات الدخول</span>
+                      <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">بيانات الدخول</span>
                     </a>
 
                     {servant.total > 0 ? (
@@ -662,26 +660,26 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                         href={listWaUrl}
                         target={listWaUrl.startsWith('http') ? '_blank' : undefined}
                         rel={listWaUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
-                        className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition-colors px-3"
+                        className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-white text-[11px] sm:text-xs font-bold hover:bg-emerald-700 transition-colors px-2.5"
                       >
-                        <MessageCircle className="w-4 h-4 shrink-0" />
-                        <span>إرسال قائمة الشباب</span>
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">قائمة الشباب</span>
                       </a>
                     ) : (
                       <button
                         type="button"
                         onClick={() => onOpenAddYouthForServant(servant.name)}
-                        className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 text-slate-600 hover:border-blue-900 hover:text-blue-900 text-xs font-bold transition-colors px-3 cursor-pointer"
+                        className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 text-slate-600 hover:border-blue-900 hover:text-blue-900 text-[11px] sm:text-xs font-bold transition-colors px-2.5 cursor-pointer"
                       >
-                        <UserPlus className="w-4 h-4 shrink-0" />
-                        <span>إسناد أول شاب</span>
+                        <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">إسناد أول شاب</span>
                       </button>
                     )}
                   </div>
 
                   {/* Selective or Bulk Transfer Youth from this Servant */}
                   {servant.total > 0 && otherServants.length > 0 && (
-                    <div className="pt-1">
+                    <div>
                       {!isTransferOpen ? (
                         <button
                           type="button"
@@ -691,10 +689,10 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                             setSelectedYouthCodes(servant.records.map((r) => r.youth_code));
                             setTransferSearch('');
                           }}
-                          className="w-full min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 text-slate-700 hover:text-blue-900 hover:border-blue-900/30 hover:bg-slate-50 text-xs font-bold transition-colors px-3 cursor-pointer"
+                          className="w-full min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-700 hover:text-blue-900 hover:border-blue-900/30 hover:bg-slate-100/70 text-[11px] sm:text-xs font-bold transition-colors px-3 cursor-pointer"
                         >
                           <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
-                          <span>نقل شباب الخادم ({servant.total}) — الكل أو أسماء محددة</span>
+                          <span>نقل شباب الخادم ({servant.total})</span>
                         </button>
                       ) : (() => {
                         const visibleTransferYouth = servant.records.filter((r) => {

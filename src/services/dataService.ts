@@ -41,6 +41,7 @@ interface EmbeddedYouthMeta {
   archive_requested_by?: string;
   archive_requested_at?: string;
   archived_at?: string;
+  added_at?: string;
 }
 
 function isValidHttpUrl(value: string | undefined): value is string {
@@ -152,6 +153,7 @@ function sanitizeRecord(raw: Partial<YouthRecord>): YouthRecord {
       raw.archive_requested_at ?? embeddedMeta.archive_requested_at ?? ''
     ),
     archived_at: String(raw.archived_at ?? embeddedMeta.archived_at ?? ''),
+    added_at: String(raw.added_at ?? embeddedMeta.added_at ?? ''),
   };
 }
 
@@ -177,7 +179,8 @@ function serializeForSupabase(record: YouthRecord): Record<string, unknown> {
       clean.archive_reason ||
       clean.archive_requested_by ||
       clean.archive_requested_at ||
-      clean.archived_at
+      clean.archived_at ||
+      clean.added_at
   );
 
   if (hasMeta) {
@@ -198,6 +201,7 @@ function serializeForSupabase(record: YouthRecord): Record<string, unknown> {
       archive_requested_by: clean.archive_requested_by || '',
       archive_requested_at: clean.archive_requested_at || '',
       archived_at: clean.archived_at || '',
+      added_at: clean.added_at || '',
     });
   }
 
@@ -404,6 +408,11 @@ export const dataService = {
     upsertedRows: YouthRecord[],
     markAsLatest: boolean
   ): Promise<YouthRecord[]> {
+    // Never touch existing DB records when there are zero new records to add
+    if (upsertedRows.length === 0) {
+      return supabaseClient ? this.fetchRecords() : readLocalRecords();
+    }
+
     if (supabaseClient) {
       if (markAsLatest) {
         const { error: resetErr } = await supabaseClient

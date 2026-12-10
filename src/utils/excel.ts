@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 import {
   EXCEL_COLUMNS,
   type AppSettings,
+  type DuplicateImportItem,
   type FollowUpType,
   type ImportSummary,
   type YouthRecord,
@@ -195,11 +196,28 @@ export async function parseVisitationExcel(file: File): Promise<{
   return { rows, skipped };
 }
 
+function normalizeArabicNameKey(name: string): string {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي');
+}
+
+function normalizePhoneKey(phone: string): string {
+  const digits = normalizeDigits(normalizeUAEPhone(phone)).replace(/\D/g, '');
+  return digits.length >= 7 ? digits : '';
+}
+
 /**
- * Smart Rolling Merge Logic:
- * - Preserves existing qualitative fields unless imported Excel cell has a non-empty value.
- * - Updates quantitative/attendance fields from the latest sheet.
- * - Sets is_latest_batch = false on older records if markAsLatest is enabled.
+ * Add-Only Smart Import with Duplicate Protection:
+ * - NEVER deletes or overwrites existing records in the database.
+ * - Detects duplicates by youth_code, normalized phone, or normalized youth_name
+ *   (both against existing DB records and within the uploaded Excel file).
+ * - Duplicates are skipped and reported back to the user in summary.duplicates.
+ * - Genuinely new youth are appended with added_at = today (YYYY-MM-DD).
  */
 export function mergeRollingImport(
   existingRecords: YouthRecord[],
@@ -211,79 +229,108 @@ export function mergeRollingImport(
   summary: ImportSummary;
 } {
   const now = new Date().toISOString();
-  const existingMap = new Map<string, YouthRecord>();
+  const todayIso = now.slice(0, 10);
+
+  const existingCodes = new Set<string>();
+  const existingPhones = new Set<string>();
+  const existingNames = new Set<string>();
+
   existingRecords.forEach((rec) => {
-    existingMap.set(
-      rec.youth_code,
-      options.markAsLatest ? { ...rec, is_latest_batch: false } : { ...rec }
-    );
+    const codeKey = normalizeDigits(rec.youth_code).trim();
+    if (codeKey) existingCodes.add(codeKey);
+    const phoneKey = normalizePhoneKey(rec.phone);
+    if (phoneKey) existingPhones.add(phoneKey);
+    const nameKey = normalizeArabicNameKey(rec.youth_name);
+    if (nameKey) existingNames.add(nameKey);
   });
 
-  // Deduplicate rows in the same Excel file by youth_code (last row wins)
-  const dedupedImported = new Map<string, ParsedExcelRow>();
-  importedRows.forEach((row) => dedupedImported.set(row.youth_code, row));
+  const seenFileCodes = new Set<string>();
+  const seenFilePhones = new Set<string>();
+  const seenFileNames = new Set<string>();
 
-  let added = 0;
-  let updated = 0;
-  const upsertedRows: YouthRecord[] = [];
+  const addedRows: YouthRecord[] = [];
+  const duplicates: DuplicateImportItem[] = [];
 
-  dedupedImported.forEach((row, code) => {
-    const existing = existingMap.get(code);
-    if (existing) {
-      updated += 1;
-      const merged: YouthRecord = {
-        ...existing,
-        week_label: row.week_label || existing.week_label,
-        servant_name: row.servant_name || existing.servant_name,
-        youth_name: row.youth_name || existing.youth_name,
-        phone: row.phone || existing.phone,
-        last_attendance: row.last_attendance || existing.last_attendance,
-        reference_date: row.reference_date || existing.reference_date,
-        total_weeks_2026: row.total_weeks_2026,
-        attended_count: row.attended_count,
-        consecutive_absent: row.consecutive_absent,
-        total_absent_2026: row.total_absent_2026,
-        // Preserve qualitative fields unless Excel cell has non-empty value
-        in_or_out_uae: row.in_or_out_uae || existing.in_or_out_uae,
-        emirate_area: row.emirate_area || existing.emirate_area,
-        absence_reason: row.absence_reason || existing.absence_reason,
-        another_church: row.another_church || existing.another_church,
-        residency_status: row.residency_status || existing.residency_status,
-        visit_required: row.visit_required || existing.visit_required,
-        notes: row.notes || existing.notes,
-        job: row.job || existing.job || '',
-        birth_date: row.birth_date || existing.birth_date || '',
-        time_in_country: row.time_in_country || existing.time_in_country || '',
-        confession_father: row.confession_father || existing.confession_father || '',
-        call_history: existing.call_history || [],
-        is_latest_batch: options.markAsLatest ? true : existing.is_latest_batch,
-        updated_at: now,
-      };
-      existingMap.set(code, merged);
-      upsertedRows.push(merged);
-    } else {
-      added += 1;
-      const created: YouthRecord = {
-        ...row,
-        is_latest_batch: true,
-        call_history: [],
-        updated_at: now,
-      };
-      existingMap.set(code, created);
-      upsertedRows.push(created);
+  for (const row of importedRows) {
+    const codeKey = normalizeDigits(row.youth_code).trim();
+    const phoneKey = normalizePhoneKey(row.phone);
+    const nameKey = normalizeArabicNameKey(row.youth_name);
+
+    if (codeKey && existingCodes.has(codeKey)) {
+      duplicates.push({
+        youth_code: row.youth_code,
+        youth_name: row.youth_name,
+        reason: 'كود الشاب مسجل مسبقاً',
+      });
+      continue;
     }
-  });
+
+    if (phoneKey && existingPhones.has(phoneKey)) {
+      duplicates.push({
+        youth_code: row.youth_code,
+        youth_name: row.youth_name,
+        reason: 'رقم التليفون مسجل مسبقاً',
+      });
+      continue;
+    }
+
+    if (nameKey && existingNames.has(nameKey)) {
+      duplicates.push({
+        youth_code: row.youth_code,
+        youth_name: row.youth_name,
+        reason: 'الاسم مسجل مسبقاً',
+      });
+      continue;
+    }
+
+    if (
+      (codeKey && seenFileCodes.has(codeKey)) ||
+      (phoneKey && seenFilePhones.has(phoneKey)) ||
+      (nameKey && seenFileNames.has(nameKey))
+    ) {
+      duplicates.push({
+        youth_code: row.youth_code,
+        youth_name: row.youth_name,
+        reason: 'مكرر داخل نفس ملف الإكسل',
+      });
+      continue;
+    }
+
+    if (codeKey) seenFileCodes.add(codeKey);
+    if (phoneKey) seenFilePhones.add(phoneKey);
+    if (nameKey) seenFileNames.add(nameKey);
+
+    const created: YouthRecord = {
+      ...row,
+      reference_date: row.reference_date || todayIso,
+      added_at: todayIso,
+      archive_status: 'active',
+      is_latest_batch: true,
+      call_history: [],
+      updated_at: now,
+    };
+    addedRows.push(created);
+  }
+
+  const preservedExisting =
+    addedRows.length > 0 && options.markAsLatest
+      ? existingRecords.map((rec) => ({ ...rec, is_latest_batch: false }))
+      : existingRecords.map((rec) => ({ ...rec }));
+
+  const mergedAll = [...addedRows, ...preservedExisting];
 
   return {
-    mergedAll: Array.from(existingMap.values()),
-    upsertedRows,
+    mergedAll,
+    upsertedRows: addedRows,
     summary: {
-      added,
-      updated,
+      added: addedRows.length,
+      updated: 0,
       skipped: options.skipped,
-      total: added + updated,
+      duplicates,
+      total: importedRows.length,
       markedAsLatest: options.markAsLatest,
       fileName: options.fileName,
+      addedDate: todayIso,
     },
   };
 }
@@ -390,6 +437,7 @@ export function exportFullProgramExcel(
 
   // --- Sheet 1: ALL Youth Records & ALL Fields ---
   const youthExtraHeaders = [
+    'تاريخ الإضافة',
     'حالة الملف',
     'الأولوية',
     'موعد المتابعة القادم',
@@ -418,6 +466,8 @@ export function exportFullProgramExcel(
     const lastContactTs = getLastContactTimestamp(rec);
     const lastContactIso = lastContactTs ? new Date(lastContactTs).toISOString().slice(0, 10) : '';
 
+    row['تاريخ الإضافة'] =
+      rec.added_at || rec.reference_date || (rec.updated_at ? rec.updated_at.slice(0, 10) : '');
     row['حالة الملف'] = mapArchiveStatusLabel(rec.archive_status);
     row['الأولوية'] = mapPriorityLabel(rec.priority);
     row['موعد المتابعة القادم'] = rec.next_followup_date || '';
@@ -460,6 +510,7 @@ export function exportFullProgramExcel(
     { wch: 15 }, // تاريخ الميلاد
     { wch: 20 }, // مدة التواجد في البلد
     { wch: 20 }, // أب الاعتراف
+    { wch: 15 }, // تاريخ الإضافة
     { wch: 14 }, // حالة الملف
     { wch: 14 }, // الأولوية
     { wch: 18 }, // موعد المتابعة القادم
@@ -623,4 +674,61 @@ export function downloadExcelTemplate(): void {
   workbook.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(workbook, worksheet, 'نموذج راعينا');
   XLSX.writeFile(workbook, 'نموذج_استيراد_راعينا.xlsx');
+}
+
+/**
+ * Exports all archived youth records with their archive date and reason to a dedicated RTL Excel workbook.
+ */
+export function exportArchivedYouthExcel(
+  archivedRecords: YouthRecord[],
+  filenamePrefix = 'راعينا_الأرشيف'
+): void {
+  const headers = [
+    'كود الشاب',
+    'اسم الشاب',
+    'الخادم',
+    'التليفون',
+    'تاريخ الإضافة',
+    'تاريخ النقل للأرشيف',
+    'سبب النقل للأرشيف',
+    'مقدم طلب النقل',
+    'آخر حضور سابق',
+    'ملاحظات',
+  ];
+
+  const rows = archivedRecords.map((rec) => ({
+    'كود الشاب': rec.youth_code,
+    'اسم الشاب': rec.youth_name,
+    'الخادم': rec.servant_name,
+    'التليفون': rec.phone || '',
+    'تاريخ الإضافة':
+      rec.added_at || rec.reference_date || (rec.updated_at ? rec.updated_at.slice(0, 10) : ''),
+    'تاريخ النقل للأرشيف':
+      rec.archived_at || rec.archive_requested_at || (rec.updated_at ? rec.updated_at.slice(0, 10) : ''),
+    'سبب النقل للأرشيف': rec.archive_reason || 'غير محدد',
+    'مقدم طلب النقل': rec.archive_requested_by || 'أمين الخدمة',
+    'آخر حضور سابق': rec.last_attendance || '',
+    'ملاحظات': rec.notes || '',
+  }));
+
+  const worksheet = XLSX.utils.json_to_sheet(rows, { header: headers });
+  worksheet['!cols'] = [
+    { wch: 12 },
+    { wch: 24 },
+    { wch: 18 },
+    { wch: 18 },
+    { wch: 16 },
+    { wch: 18 },
+    { wch: 28 },
+    { wch: 18 },
+    { wch: 16 },
+    { wch: 32 },
+  ];
+
+  const workbook = XLSX.utils.book_new();
+  workbook.Workbook = { Views: [{ RTL: true }] };
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'الأرشيف');
+
+  const dateTag = new Date().toISOString().slice(0, 10);
+  XLSX.writeFile(workbook, `${filenamePrefix}_${dateTag}.xlsx`);
 }

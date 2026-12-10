@@ -39,6 +39,7 @@ interface AnalyticsTabProps {
   records: YouthRecord[];
   allServants: string[];
   servantPhones?: Record<string, string>;
+  headerAction?: React.ReactNode;
   onJumpToFilter?: (filter: FilterKey) => void;
   onJumpToServants?: () => void;
 }
@@ -105,6 +106,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
   records,
   allServants,
   servantPhones = {},
+  headerAction,
   onJumpToFilter,
   onJumpToServants,
 }) => {
@@ -312,11 +314,14 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
-          لوحة تحليلات ومتابعة الخدمة
-        </h2>
-        <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 leading-snug">
+            لوحة تحليلات ومتابعة الخدمة
+          </h2>
+          {headerAction && <div className="shrink-0">{headerAction}</div>}
+        </div>
+        <p className="text-xs sm:text-sm text-slate-500">
           ملخص سريع للأداء الأسبوعي — اضغط على أي قسم لفتحه وعرض التفاصيل
           {stats.archivedCount > 0 ? ` (مستبعد ${stats.archivedCount} حالة مؤرشفة)` : ''}
         </p>

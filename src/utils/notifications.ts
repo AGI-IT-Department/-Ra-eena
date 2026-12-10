@@ -83,18 +83,26 @@ async function showSystemNotification(title: string, body: string, tag: string):
 
 export interface TodayAlertsSummary {
   todayIso: string;
+  pendingArchiveRequests: YouthRecord[];
   birthdaysToday: YouthRecord[];
   followUpsToday: YouthRecord[];
   overdueFollowUps: YouthRecord[];
 }
 
-export function collectTodayAlerts(activeRecords: YouthRecord[]): TodayAlertsSummary {
+export function collectTodayAlerts(
+  activeRecords: YouthRecord[],
+  options?: { includePendingArchives?: boolean }
+): TodayAlertsSummary {
   const todayIso = getTodayIsoDate();
+  const pendingArchiveRequests: YouthRecord[] = [];
   const birthdaysToday: YouthRecord[] = [];
   const followUpsToday: YouthRecord[] = [];
   const overdueFollowUps: YouthRecord[] = [];
 
   for (const rec of activeRecords) {
+    if (options?.includePendingArchives && rec.archive_status === 'pending_archive') {
+      pendingArchiveRequests.push(rec);
+    }
     if (getBirthdayInfo(rec.birth_date)?.isToday) {
       birthdaysToday.push(rec);
     }
@@ -108,23 +116,46 @@ export function collectTodayAlerts(activeRecords: YouthRecord[]): TodayAlertsSum
     }
   }
 
-  return { todayIso, birthdaysToday, followUpsToday, overdueFollowUps };
+  return { todayIso, pendingArchiveRequests, birthdaysToday, followUpsToday, overdueFollowUps };
 }
 
 /**
- * Fires native PWA/Browser notifications ONCE per day for:
- * 1) Any assigned active youth whose birthday is TODAY.
- * 2) Any assigned active youth whose scheduled follow-up date is TODAY.
+ * Fires native PWA/Browser notifications ONCE per day/request for:
+ * 1) Priority (Admin): Any pending archive approval requests.
+ * 2) Any assigned active youth whose birthday is TODAY.
+ * 3) Any assigned active youth whose scheduled follow-up date is TODAY.
  */
 export async function dispatchDailyNotifications(
   activeRecords: YouthRecord[],
-  scopeKey: string
+  scopeKey: string,
+  options?: { includePendingArchives?: boolean }
 ): Promise<number> {
   if (getNotificationPermission() !== 'granted') return 0;
 
-  const { todayIso, birthdaysToday, followUpsToday } = collectTodayAlerts(activeRecords);
+  const { todayIso, pendingArchiveRequests, birthdaysToday, followUpsToday } = collectTodayAlerts(
+    activeRecords,
+    options
+  );
   const sentSet = readSentTodaySet(todayIso);
   let sentCount = 0;
+
+  // Priority #1 (Admin): Pending archive requests
+  for (const rec of pendingArchiveRequests) {
+    const key = `${scopeKey}:archive:${rec.youth_code}:${rec.archive_requested_at || todayIso}`;
+    if (sentSet.has(key)) continue;
+
+    const servantLabel = rec.archive_requested_by || rec.servant_name || 'خادم';
+    const reasonLabel = rec.archive_reason || 'غير محدد';
+    const ok = await showSystemNotification(
+      `📦 طلب نقل للأرشيف (أولوية) — ${rec.youth_name}`,
+      `مُرسل من ${servantLabel} · السبب: ${reasonLabel} — بانتظار موافقتك في راعِينا.`,
+      key
+    );
+    if (ok) {
+      sentSet.add(key);
+      sentCount += 1;
+    }
+  }
 
   for (const rec of birthdaysToday) {
     const key = `${scopeKey}:bday:${rec.youth_code}`;

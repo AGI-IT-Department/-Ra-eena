@@ -164,6 +164,7 @@ export const AddYouthModal: React.FC<AddYouthModalProps> = ({
       notes: notes.trim(),
       is_latest_batch: true,
       call_history: [],
+      added_at: today,
       updated_at: new Date().toISOString(),
     };
 

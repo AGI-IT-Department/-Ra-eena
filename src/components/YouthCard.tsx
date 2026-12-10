@@ -221,14 +221,24 @@ export const YouthCard: React.FC<YouthCardProps> = ({
           </div>
         </button>
 
-        {/* Phone & Attendance Line */}
+        {/* Phone, Attendance & Added Date Line */}
         <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-3 border-t border-slate-100 text-xs">
           <span dir="ltr" className="font-code text-slate-800 font-medium">
             {formatPhoneDisplay(record.phone)}
           </span>
-          <span className="text-slate-500 tabular-nums">
-            آخر حضور: <strong className="text-slate-700 font-semibold">{record.last_attendance || 'غير مسجل'}</strong>
-          </span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-500 tabular-nums">
+            <span>
+              آخر حضور: <strong className="text-slate-700 font-semibold">{record.last_attendance || 'غير مسجل'}</strong>
+            </span>
+            {(record.added_at || record.reference_date) && (
+              <span>
+                تاريخ الإضافة:{' '}
+                <strong dir="ltr" className="font-code text-slate-700 font-semibold">
+                  {record.added_at || record.reference_date}
+                </strong>
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Archive Reason Banner (when archived or pending approval) */}
