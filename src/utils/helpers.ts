@@ -366,7 +366,8 @@ function formatShortEnglishDate(isoDate: string): string {
   const day = Number(match[3]);
   const monthLabel = SHORT_EN_MONTHS[monthIdx];
   if (!monthLabel || !day) return isoDate.trim();
-  return `${day} ${monthLabel}`;
+  // Wrap with LRM so WhatsApp RTL renders "9 Dec" instead of flipping it to "Dec 9"
+  return `\u200E${day} ${monthLabel}\u200E`;
 }
 
 /**
@@ -450,10 +451,12 @@ export function buildServantWeeklyShareMessage(
   const includePrayers = options?.includePrayers ?? false;
 
   const { items, totalActive, completionPct } = getServantWeeklyActivity(records, days);
+  const divider = '──────────────';
 
   const lines: string[] = [
-    `✨ *ملخص افتقاد الأسبوع — ${servantName}* 🤍`,
-    `📊 تم افتقاد: *${items.length} من ${totalActive}* (${completionPct}%) — آخر ${days} أيام`,
+    `*ملخص افتقاد الأسبوع* ✨`,
+    `الخادم: *${servantName}* · الإنجاز: *${items.length}/${totalActive}* (${completionPct}%)`,
+    divider,
   ];
 
   if (items.length > 0) {
@@ -461,12 +464,17 @@ export function buildServantWeeklyShareMessage(
       const rec = item.record;
       const shortDate = formatShortEnglishDate(item.latestDate);
 
+      if (idx > 0) {
+        lines.push('', divider);
+      }
+
       lines.push('');
-      lines.push(`${idx + 1}. *${rec.youth_name}* — ${item.contactChannelLabel} · ${shortDate}`);
+      lines.push(`*${idx + 1}. ${rec.youth_name}*`);
+      lines.push(`_${item.contactChannelLabel} · ${shortDate}_`);
 
       if (includeReplies && item.humanNote) {
         const cleanBoldNote = item.humanNote.replace(/\s*\n+\s*/g, ' — ').replace(/\*/g, '');
-        lines.push(`   💬 *${cleanBoldNote}*`);
+        lines.push(`> *${cleanBoldNote}*`);
       }
 
       if (includeStatusDetails) {
@@ -485,25 +493,23 @@ export function buildServantWeeklyShareMessage(
         }
 
         if (metaParts.length > 0) {
-          lines.push(`   📍 ${metaParts.join(' · ')}`);
+          lines.push(`📍 ${metaParts.join(' · ')}`);
         }
 
         if (rec.next_followup_date?.trim()) {
-          lines.push(
-            `   📅 المتابعة القادمة: ${formatShortEnglishDate(rec.next_followup_date.trim())}`
-          );
+          lines.push(`📅 المتابعة: ${formatShortEnglishDate(rec.next_followup_date.trim())}`);
         }
       }
 
       if (includePrayers && rec.prayer_request?.trim()) {
-        lines.push(`   🙏 طلبة صلاة: ${rec.prayer_request.trim()}`);
+        lines.push(`🙏 ${rec.prayer_request.trim()}`);
       }
     });
   } else {
     lines.push('', 'لم يتم تسجيل متابعات خلال آخر 7 أيام بعد.');
   }
 
-  lines.push('', `راعِينا | Raeena — نفتقد بمحبة، ونتابع بأمانة 🙏`);
+  lines.push('', divider, `*راعِينا | Raeena*`, `_نفتقد بمحبة، ونتابع بأمانة_ 🙏`);
 
   return lines.join('\n');
 }
