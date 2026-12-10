@@ -344,10 +344,29 @@ function resolveWeeklyChannelLabel(entries: CallHistoryEntry[]): string {
   return channels.slice(0, 2).join(' و');
 }
 
-function formatShortDayMonth(isoDate: string): string {
+const SHORT_EN_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+function formatShortEnglishDate(isoDate: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
-  if (!match) return isoDate;
-  return `${match[3]}/${match[2]}`;
+  if (!match) return isoDate.trim();
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const monthLabel = SHORT_EN_MONTHS[monthIdx];
+  if (!monthLabel || !day) return isoDate.trim();
+  return `${day} ${monthLabel}`;
 }
 
 /**
@@ -440,13 +459,14 @@ export function buildServantWeeklyShareMessage(
   if (items.length > 0) {
     items.forEach((item, idx) => {
       const rec = item.record;
-      const shortDate = formatShortDayMonth(item.latestDate);
+      const shortDate = formatShortEnglishDate(item.latestDate);
 
       lines.push('');
-      lines.push(`${idx + 1}. *${rec.youth_name}* — ${item.contactChannelLabel} (${shortDate})`);
+      lines.push(`${idx + 1}. *${rec.youth_name}* — ${item.contactChannelLabel} · ${shortDate}`);
 
       if (includeReplies && item.humanNote) {
-        lines.push(`   💬 ${item.humanNote}`);
+        const cleanBoldNote = item.humanNote.replace(/\s*\n+\s*/g, ' — ').replace(/\*/g, '');
+        lines.push(`   💬 *${cleanBoldNote}*`);
       }
 
       if (includeStatusDetails) {
@@ -469,7 +489,9 @@ export function buildServantWeeklyShareMessage(
         }
 
         if (rec.next_followup_date?.trim()) {
-          lines.push(`   📅 المتابعة القادمة: ${rec.next_followup_date.trim()}`);
+          lines.push(
+            `   📅 المتابعة القادمة: ${formatShortEnglishDate(rec.next_followup_date.trim())}`
+          );
         }
       }
 
