@@ -1446,24 +1446,171 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                   </label>
                 )}
 
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className={`w-full min-h-[44px] rounded-xl text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer ${
-                    followUpType === 'attendance'
-                      ? 'bg-emerald-700 hover:bg-emerald-800'
-                      : 'bg-blue-900 hover:bg-blue-800'
-                  }`}
-                >
-                  <Plus className="w-4 h-4 shrink-0" />
-                  <span>
-                    {saving
-                      ? 'جاري التسجيل...'
-                      : followUpType === 'attendance'
-                      ? 'تسجيل حضور الشاب في السجل'
-                      : 'إضافة المتابعة إلى السجل'}
-                  </span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className={`flex-1 min-h-[44px] px-3 rounded-xl text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer ${
+                      followUpType === 'attendance'
+                        ? 'bg-emerald-700 hover:bg-emerald-800'
+                        : 'bg-blue-900 hover:bg-blue-800'
+                    }`}
+                  >
+                    <Plus className="w-4 h-4 shrink-0" />
+                    <span className="truncate">
+                      {saving
+                        ? 'جاري التسجيل...'
+                        : followUpType === 'attendance'
+                        ? 'تسجيل حضور بالسجل'
+                        : 'إضافة المتابعة للسجل'}
+                    </span>
+                  </button>
+
+                  {record.archive_status !== 'archived' && record.archive_status !== 'pending_archive' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowArchiveForm((prev) => {
+                          const next = !prev;
+                          if (next && !archiveReasonDraft.trim() && followUpText.trim()) {
+                            setArchiveReasonDraft(followUpText.trim());
+                          }
+                          return next;
+                        });
+                        setArchiveError('');
+                      }}
+                      className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                        showArchiveForm
+                          ? 'border-rose-700 bg-rose-700 text-white'
+                          : 'border-rose-200 bg-white text-rose-700 hover:bg-rose-50'
+                      }`}
+                      title={
+                        isAdmin
+                          ? 'نقل الشاب للأرشيف مباشرة'
+                          : 'طلب نقل الشاب للأرشيف (بعد موافقة أمين الخدمة)'
+                      }
+                    >
+                      <Archive className="w-4 h-4 shrink-0" />
+                      <span>نقل للأرشيف</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Inline Archive Workflow inside Follow-up screen */}
+                {record.archive_status === 'archived' ? (
+                  <div className="rounded-xl border border-slate-300 bg-slate-100/80 p-3 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <Archive className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                        <span>الشاب موجود حالياً في الأرشيف</span>
+                      </p>
+                      {record.archive_reason && (
+                        <p className="text-[11px] text-slate-600 mt-0.5 truncate">
+                          السبب: <strong>{record.archive_reason}</strong>
+                        </p>
+                      )}
+                    </div>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void handleRestoreFromArchive()}
+                        className="min-h-[34px] px-3 rounded-lg bg-blue-900 text-white text-xs font-bold hover:bg-blue-800 flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <ArchiveRestore className="w-3.5 h-3.5" />
+                        <span>استرجاع</span>
+                      </button>
+                    )}
+                  </div>
+                ) : record.archive_status === 'pending_archive' ? (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-3 space-y-2">
+                    <p className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                      <Archive className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                      <span>طلب نقل للأرشيف قيد مراجعة أمين الخدمة</span>
+                    </p>
+                    <p className="text-[11px] text-amber-900">
+                      السبب: <strong>{record.archive_reason || 'غير محدد'}</strong>
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void handleApproveArchive()}
+                          className="min-h-[34px] px-3 rounded-lg bg-amber-700 text-white text-xs font-bold hover:bg-amber-800 flex items-center gap-1 cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>موافقة وأرشفة</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void handleCancelOrRejectArchive()}
+                        className="min-h-[34px] px-3 rounded-lg border border-amber-300 bg-white text-amber-950 text-xs font-bold hover:bg-amber-100/50 cursor-pointer"
+                      >
+                        {isAdmin ? 'رفض الطلب' : 'إلغاء الطلب'}
+                      </button>
+                    </div>
+                  </div>
+                ) : showArchiveForm ? (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-rose-950 flex items-center gap-1.5">
+                        <Archive className="w-3.5 h-3.5 text-rose-700" />
+                        <span>
+                          {isAdmin ? 'نقل الشاب للأرشيف مباشرة' : 'طلب نقل الشاب للأرشيف (بموافقة أمين الخدمة)'}
+                        </span>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setShowArchiveForm(false)}
+                        className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+                      >
+                        إلغاء
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {ARCHIVE_REASON_CHIPS.map((chip) => {
+                        const active = archiveReasonDraft === chip;
+                        return (
+                          <button
+                            key={chip}
+                            type="button"
+                            onClick={() => setArchiveReasonDraft(chip)}
+                            className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
+                              active
+                                ? 'border-rose-700 bg-rose-700 text-white'
+                                : 'border-rose-200 bg-white text-slate-700 hover:bg-rose-50'
+                            }`}
+                          >
+                            {chip}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <input
+                      type="text"
+                      value={archiveReasonDraft}
+                      onChange={(e) => setArchiveReasonDraft(e.target.value)}
+                      placeholder="اكتب سبب النقل للأرشيف (مطلوب)..."
+                      className="w-full min-h-[38px] rounded-xl border border-rose-200 bg-white px-3 text-xs sm:text-sm text-slate-900 focus:border-rose-700 focus:outline-none"
+                    />
+
+                    {archiveError && <p className="text-xs font-semibold text-rose-700">{archiveError}</p>}
+
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleRequestArchive()}
+                      className="w-full min-h-[40px] rounded-xl bg-rose-700 text-white text-xs sm:text-sm font-bold hover:bg-rose-800 disabled:opacity-60 transition-colors cursor-pointer"
+                    >
+                      {isAdmin ? 'تأكيد نقل الشاب للأرشيف' : 'إرسال طلب الأرشفة لأمين الخدمة'}
+                    </button>
+                  </div>
+                ) : null}
               </form>
 
               {/* Filter & Chronological Timeline */}

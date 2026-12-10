@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   Check,
+  ChevronDown,
+  History,
   KeyRound,
   MessageCircle,
   Phone,
@@ -53,10 +55,25 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
   onSelectServantFilter,
 }) => {
   const [search, setSearch] = useState('');
+  const [expandedServants, setExpandedServants] = useState<Record<string, boolean>>({});
   const [editingPins, setEditingPins] = useState<Record<string, string>>({});
   const [savedServant, setSavedServant] = useState<string | null>(null);
   const [editingPhones, setEditingPhones] = useState<Record<string, string>>({});
   const [savedPhoneServant, setSavedPhoneServant] = useState<string | null>(null);
+
+  const isSearchActive = search.trim().length > 0;
+
+  useEffect(() => {
+    setExpandedServants({});
+  }, [isSearchActive]);
+
+  const toggleServantExpand = (servantName: string) => {
+    setExpandedServants((prev) => {
+      const currentlyOpen =
+        prev[servantName] !== undefined ? prev[servantName] : isSearchActive;
+      return { ...prev, [servantName]: !currentlyOpen };
+    });
+  };
 
   // Selective / Bulk transfer state
   const [transferSource, setTransferSource] = useState<string | null>(null);
@@ -95,10 +112,37 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
     return Array.from(map.entries())
       .map(([name, list]) => {
         const sortedList = [...list].sort((a, b) => b.consecutive_absent - a.consecutive_absent);
+
+        let visitedCount = 0;
+        let lastVisitationDate: string | null = null;
+        let lastVisitationMs = 0;
+
+        sortedList.forEach((rec) => {
+          const history = rec.call_history || [];
+          if (history.length > 0) {
+            visitedCount += 1;
+            history.forEach((entry) => {
+              const rawDate =
+                entry.eventDate?.trim() || (entry.date ? entry.date.slice(0, 10) : '');
+              const ts = rawDate ? new Date(rawDate).getTime() : 0;
+              if (rawDate && !Number.isNaN(ts) && ts >= lastVisitationMs) {
+                lastVisitationMs = ts;
+                lastVisitationDate = rawDate;
+              }
+            });
+          }
+        });
+
+        const visitationPct =
+          sortedList.length > 0 ? Math.round((visitedCount / sortedList.length) * 100) : 0;
+
         return {
           name,
           records: sortedList,
           total: sortedList.length,
+          visitedCount,
+          visitationPct,
+          lastVisitationDate,
           missing: sortedList.filter(isMissingInfo).length,
           absent2to3: sortedList.filter(isAbsentTwoToThreeWeeks).length,
           visits: sortedList.filter((r) => r.visit_required === 'نعم').length,
@@ -306,8 +350,12 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
           <p className="text-sm font-semibold text-slate-700">لا يوجد خدام مطابقون للبحث</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-2.5">
           {filtered.map((servant) => {
+            const isExpanded =
+              expandedServants[servant.name] !== undefined
+                ? expandedServants[servant.name]
+                : isSearchActive;
             const currentPin =
               editingPins[servant.name] !== undefined
                 ? editingPins[servant.name]
@@ -315,6 +363,85 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
             const savedPhone = settings.servant_phones?.[servant.name] || '';
             const currentPhone =
               editingPhones[servant.name] !== undefined ? editingPhones[servant.name] : savedPhone;
+
+            const rateTone =
+              servant.visitationPct >= 70
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+                : servant.visitationPct > 0
+                ? 'bg-amber-50 text-amber-800 border-amber-200/80'
+                : 'bg-rose-50 text-rose-700 border-rose-200/80';
+
+            if (!isExpanded) {
+              return (
+                <div
+                  key={servant.name}
+                  className="bg-white rounded-2xl border border-slate-200/90 hover:border-blue-900/30 hover:shadow-2xs transition-all"
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleServantExpand(servant.name)}
+                    aria-expanded={false}
+                    className="w-full min-h-[54px] px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 text-right cursor-pointer"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                        {servant.name}
+                      </h3>
+                      {savedPhone ? (
+                        <Phone
+                          className="w-3.5 h-3.5 text-emerald-600 shrink-0"
+                          aria-label="رقم التليفون مسجل"
+                        />
+                      ) : (
+                        <span
+                          className="hidden sm:inline-flex text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200/80 px-1.5 py-0.5 rounded-md whitespace-nowrap shrink-0"
+                          title="رقم التليفون غير مسجل"
+                        >
+                          بدون رقم
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                      {/* Last Visitation Date */}
+                      {servant.lastVisitationDate ? (
+                        <span
+                          className="inline-flex items-center gap-1 bg-blue-50 text-blue-900 border border-blue-200/80 px-2 py-0.5 rounded-lg whitespace-nowrap"
+                          title="تاريخ آخر مرة افتقد"
+                        >
+                          <History className="w-3 h-3 text-blue-800 shrink-0" />
+                          <span dir="ltr" className="font-code text-[11px] font-extrabold tabular-nums">
+                            {servant.lastVisitationDate}
+                          </span>
+                        </span>
+                      ) : (
+                        <span
+                          className="text-[10px] sm:text-[11px] font-bold text-slate-500 bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded-lg whitespace-nowrap"
+                          title="لم يسجل افتقاد بعد"
+                        >
+                          لم يفتقد
+                        </span>
+                      )}
+
+                      {/* Visitation Percentage */}
+                      <span
+                        className={`font-code text-[11px] sm:text-xs font-extrabold tabular-nums px-2 py-0.5 rounded-lg border whitespace-nowrap ${rateTone}`}
+                        title={`نسبة الافتقاد: ${servant.visitedCount} من ${servant.total}`}
+                      >
+                        {servant.visitationPct}%
+                      </span>
+
+                      {/* Total Youth Count */}
+                      <span className="font-code text-[11px] sm:text-xs font-extrabold tabular-nums text-blue-900 bg-blue-50/70 border border-blue-200/70 px-2 py-0.5 rounded-lg whitespace-nowrap">
+                        {servant.total} <span className="hidden xs:inline sm:inline">{servant.total === 1 ? 'شاب' : 'شباب'}</span>
+                      </span>
+
+                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                    </div>
+                  </button>
+                </div>
+              );
+            }
 
             const loginCredentialsText = [
               `سلام ونعمة يا خادمنا الغالي ${servant.name} 🤍`,
@@ -335,32 +462,42 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
             return (
               <div
                 key={servant.name}
-                className="bg-white rounded-2xl border border-slate-200/90 p-5 flex flex-col justify-between gap-4"
+                className="bg-white rounded-2xl border border-blue-900/25 shadow-xs p-5 flex flex-col justify-between gap-4"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">
-                        {servant.name}
-                      </h3>
+                    <button
+                      type="button"
+                      onClick={() => toggleServantExpand(servant.name)}
+                      aria-expanded={true}
+                      className="min-w-0 flex-1 text-right cursor-pointer group"
+                      title="اضغط لإغلاق البطاقة"
+                    >
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate group-hover:text-blue-900 transition-colors">
+                          {servant.name}
+                        </h3>
+                        <span className="p-0.5 rounded-md bg-slate-100 text-blue-900 group-hover:bg-blue-50 transition-colors shrink-0">
+                          <ChevronDown className="w-4 h-4 rotate-180" />
+                        </span>
+                      </div>
                       <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
                         إجمالي الشباب المسندين: <strong className="text-blue-950">{servant.total}</strong>
                       </p>
                       {savedPhone ? (
-                        <a
-                          href={`tel:${savedPhone}`}
+                        <span
                           dir="ltr"
-                          className="inline-flex items-center gap-1 text-xs font-code font-semibold text-emerald-700 hover:underline mt-1"
+                          className="inline-flex items-center gap-1 text-xs font-code font-semibold text-emerald-700 mt-1"
                         >
                           <Phone className="w-3 h-3 shrink-0" />
                           <span>{formatPhoneDisplay(savedPhone)}</span>
-                        </a>
+                        </span>
                       ) : (
                         <p className="text-[11px] text-amber-700 mt-1">
                           رقم التليفون غير مسجل — أضفه بالأسفل للمراسلة المباشرة
                         </p>
                       )}
-                    </div>
+                    </button>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
@@ -394,7 +531,33 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                   </div>
 
                   {/* Clean tabular metrics row */}
-                  <div className="grid grid-cols-3 gap-3 mt-4 pt-3.5 border-t border-slate-100 text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-4 pt-3.5 border-t border-slate-100 text-xs">
+                    <div>
+                      <p className="text-slate-400">نسبة الافتقاد</p>
+                      <p
+                        className={`font-code text-base font-extrabold tabular-nums mt-0.5 ${
+                          servant.visitationPct >= 70
+                            ? 'text-emerald-700'
+                            : servant.visitationPct > 0
+                            ? 'text-amber-700'
+                            : 'text-rose-700'
+                        }`}
+                      >
+                        {servant.visitationPct}%{' '}
+                        <span className="text-[11px] font-semibold text-slate-500">
+                          ({servant.visitedCount}/{servant.total})
+                        </span>
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">آخر افتقاد</p>
+                      <p
+                        dir="ltr"
+                        className="font-code text-xs sm:text-sm font-extrabold text-blue-900 tabular-nums mt-1 text-right"
+                      >
+                        {servant.lastVisitationDate || 'لم يفتقد'}
+                      </p>
+                    </div>
                     <div>
                       <p className="text-slate-400">بيانات ناقصة</p>
                       <p className="text-base font-bold text-amber-700 tabular-nums mt-0.5">

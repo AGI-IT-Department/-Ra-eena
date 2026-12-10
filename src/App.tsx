@@ -2,12 +2,13 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   BarChart3,
+  Bell,
+  BellRing,
   Check,
   CheckCircle2,
   ChevronDown,
   ClipboardList,
   Download,
-  FileSpreadsheet,
   KeyRound,
   LogOut,
   MessageCircle,
@@ -48,7 +49,6 @@ import { YouthCard } from './components/YouthCard';
 import { WhatsAppModal } from './components/WhatsAppModal';
 import { QuickUpdateModal, type YouthModalTab } from './components/QuickUpdateModal';
 import { ServantsTab } from './components/ServantsTab';
-import { ImportExportTab } from './components/ImportExportTab';
 import { AnalyticsTab } from './components/AnalyticsTab';
 import { SettingsTab } from './components/SettingsTab';
 import { SupabaseSqlModal } from './components/SupabaseSqlModal';
@@ -56,28 +56,28 @@ import { ServantPinModal } from './components/ServantPinModal';
 import { AddYouthModal } from './components/AddYouthModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { NotificationsBanner } from './components/NotificationsBanner';
+import {
+  collectTodayAlerts,
+  dispatchDailyNotifications,
+  getNotificationPermission,
+  requestAppNotificationPermission,
+  type AppNotificationPermission,
+} from './utils/notifications';
 
 const SESSION_STORAGE_KEY = 'raeena_auth_session_v1';
 
 const FILTER_OPTIONS: Array<{ key: FilterKey; label: string; adminOnly?: boolean }> = [
   { key: 'all', label: 'الكل' },
-  { key: 'due_followup', label: 'متابعات اليوم' },
-  { key: 'neglected_14d', label: 'بدون تواصل +14 يوم' },
-  { key: 'birthday_week', label: 'أعياد ميلاد الأسبوع' },
-  { key: 'latest_batch', label: 'أحدث استيراد' },
-  { key: 'absent_2_3', label: 'غياب 2-3 أسابيع' },
-  { key: 'missing_info', label: 'بيانات ناقصة' },
-  { key: 'visit_required', label: 'مطلوب زيارة' },
-  { key: 'has_prayer', label: 'طلبات صلاة' },
+  { key: 'neglected_14d', label: 'بدون تواصل' },
   { key: 'archived', label: 'الأرشيف', adminOnly: true },
 ];
 
 const ADMIN_NAV_ITEMS: Array<{ key: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { key: 'analytics', label: 'التحليلات', icon: BarChart3 },
   { key: 'followup', label: 'المتابعة', icon: ClipboardList },
   { key: 'servants', label: 'الخدام', icon: Users },
-  { key: 'import_export', label: 'إكسل', icon: FileSpreadsheet },
-  { key: 'analytics', label: 'التحليلات', icon: BarChart3 },
-  { key: 'settings', label: 'الإعدادات', icon: Settings },
+  { key: 'settings', label: 'البيانات والإعدادات', icon: Settings },
 ];
 
 function readStoredSession(): AuthSession | null {
@@ -107,7 +107,7 @@ export default function App() {
   const [loadError, setLoadError] = useState('');
 
   // Navigation & Filters
-  const [adminTab, setAdminTab] = useState<AdminTab>('followup');
+  const [adminTab, setAdminTab] = useState<AdminTab>('analytics');
   const [activeFilter, setActiveFilter] = useState<FilterKey>('all');
   const [neglectedDays, setNeglectedDays] = useState<number>(14);
   const [servantFilter, setServantFilter] = useState<string>('all');
@@ -123,6 +123,13 @@ export default function App() {
   const [addYouthModalOpen, setAddYouthModalOpen] = useState(false);
   const [addYouthDefaultServant, setAddYouthDefaultServant] = useState<string | undefined>(undefined);
   const [busyArchiveCode, setBusyArchiveCode] = useState<string | null>(null);
+
+  // Notifications state
+  const [notificationPermission, setNotificationPermission] = useState<AppNotificationPermission>(
+    () => getNotificationPermission()
+  );
+  const [enablingNotifications, setEnablingNotifications] = useState(false);
+  const [alertsDismissed, setAlertsDismissed] = useState(false);
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -184,7 +191,7 @@ export default function App() {
   const handleLogin = (newSession: AuthSession) => {
     setSession(newSession);
     localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(newSession));
-    setAdminTab('followup');
+    setAdminTab('analytics');
     setActiveFilter('all');
     setServantFilter('all');
     setSearchQuery('');
@@ -244,6 +251,106 @@ export default function App() {
       archivedCount: archivedMetricBaseRecords.length,
     };
   }, [activeMetricBaseRecords, archivedMetricBaseRecords, neglectedDays]);
+
+  const todayAlerts = useMemo(
+    () => collectTodayAlerts(activeMetricBaseRecords),
+    [activeMetricBaseRecords]
+  );
+
+  const totalTodayAlerts =
+    todayAlerts.birthdaysToday.length +
+    todayAlerts.followUpsToday.length +
+    todayAlerts.overdueFollowUps.length;
+
+  const notificationScopeKey = session
+    ? session.role === 'admin'
+      ? 'admin'
+      : session.servantName || 'servant'
+    : '';
+
+  const handleEnableNotifications = useCallback(async () => {
+    if (notificationPermission === 'unsupported') {
+      showToast('المتصفح الحالي لا يدعم إشعارات التطبيق — ستظهر التذكيرات داخل التطبيق مباشرة.');
+      return;
+    }
+    setEnablingNotifications(true);
+    try {
+      const nextPerm = await requestAppNotificationPermission();
+      setNotificationPermission(nextPerm);
+      if (nextPerm === 'granted') {
+        const sent = await dispatchDailyNotifications(
+          activeMetricBaseRecords,
+          notificationScopeKey || 'user'
+        );
+        setAlertsDismissed(false);
+        showToast(
+          sent > 0
+            ? `تم تفعيل الإشعارات بنجاح وإرسال ${sent} تنبيه لليوم.`
+            : 'تم تفعيل إشعارات أعياد الميلاد وتذكير المتابعات بنجاح.'
+        );
+      } else if (nextPerm === 'denied') {
+        showToast('الإشعارات محظورة من إعدادات المتصفح — يمكنك تفعيلها من إعدادات الموقع.');
+      }
+    } finally {
+      setEnablingNotifications(false);
+    }
+  }, [activeMetricBaseRecords, notificationPermission, notificationScopeKey, showToast]);
+
+  const handleBellClick = useCallback(() => {
+    if (notificationPermission === 'default') {
+      void handleEnableNotifications();
+      return;
+    }
+    if (notificationPermission === 'denied') {
+      if (totalTodayAlerts > 0) setAlertsDismissed(false);
+      showToast('الإشعارات محظورة من إعدادات المتصفح — فعّلها من إعدادات الجهاز لتصلك تنبيهات اليوم.');
+      return;
+    }
+    if (totalTodayAlerts > 0) {
+      setAlertsDismissed((prev) => !prev);
+      if (notificationPermission === 'granted') {
+        void dispatchDailyNotifications(activeMetricBaseRecords, notificationScopeKey || 'user');
+      }
+    } else {
+      showToast(
+        notificationPermission === 'granted'
+          ? 'الإشعارات مفعّلة — لا توجد أعياد ميلاد أو مواعيد متابعة اليوم.'
+          : 'لا توجد أعياد ميلاد أو مواعيد متابعة اليوم.'
+      );
+    }
+  }, [
+    activeMetricBaseRecords,
+    handleEnableNotifications,
+    notificationPermission,
+    notificationScopeKey,
+    showToast,
+    totalTodayAlerts,
+  ]);
+
+  useEffect(() => {
+    if (!session || loading || notificationPermission !== 'granted') return;
+    if (activeMetricBaseRecords.length === 0) return;
+
+    const runDispatch = () => {
+      void dispatchDailyNotifications(activeMetricBaseRecords, notificationScopeKey || 'user');
+    };
+
+    runDispatch();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        runDispatch();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    const intervalId = window.setInterval(runDispatch, 30 * 60 * 1000);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.clearInterval(intervalId);
+    };
+  }, [activeMetricBaseRecords, loading, notificationPermission, notificationScopeKey, session]);
 
   // Apply filter pills, servant dropdown, search, and priority sorting
   const filteredRecords = useMemo(() => {
@@ -820,53 +927,93 @@ export default function App() {
           {/* FOLLOW-UP VIEW (Servant default + Admin 'followup' tab) */}
           {(!isAdmin || adminTab === 'followup') && (
             <div className="space-y-5">
-              {/* Header row */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+              {/* Compact Single-Line Header Row */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <h1 className="text-lg sm:text-2xl font-extrabold text-slate-900 truncate min-w-0">
                     {isAdmin ? 'متابعة افتقاد الشباب' : `شبابي للمتابعة — ${actorDisplayName}`}
                   </h1>
-                  <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                    اضغط على أي بطاقة للتواصل السريع عبر واتساب أو الاتصال أو تحديث بيانات الشاب
-                  </p>
-                </div>
 
-                {isAdmin ? (
-                  <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {/* App Notifications Bell */}
                     <button
                       type="button"
-                      onClick={() => {
-                        setAddYouthDefaultServant(servantFilter !== 'all' ? servantFilter : undefined);
-                        setAddYouthModalOpen(true);
-                      }}
-                      className="min-h-[44px] flex items-center gap-2 rounded-xl bg-blue-900 px-4 text-xs sm:text-sm font-bold text-white hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      onClick={handleBellClick}
+                      disabled={enablingNotifications}
+                      title={
+                        notificationPermission === 'granted'
+                          ? 'إشعارات أعياد الميلاد ومتابعات اليوم مفعّلة'
+                          : 'تفعيل إشعارات أعياد الميلاد ومتابعات اليوم'
+                      }
+                      aria-label="إشعارات وتذكيرات اليوم"
+                      className={`relative min-h-[34px] min-w-[34px] sm:min-h-[38px] sm:px-2.5 px-2 flex items-center justify-center gap-1 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                        totalTodayAlerts > 0
+                          ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                          : notificationPermission === 'granted'
+                          ? 'border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100/70'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
                     >
-                      <UserPlus className="w-4 h-4 shrink-0" />
-                      <span>إضافة شاب</span>
+                      {totalTodayAlerts > 0 ? (
+                        <BellRing className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <Bell className="w-4 h-4 shrink-0" />
+                      )}
+                      {totalTodayAlerts > 0 ? (
+                        <span className="font-code text-[11px] font-extrabold tabular-nums">
+                          {totalTodayAlerts}
+                        </span>
+                      ) : (
+                        notificationPermission === 'default' && (
+                          <span className="w-2 h-2 rounded-full bg-amber-500 absolute -top-0.5 -left-0.5 ring-2 ring-white" />
+                        )
+                      )}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        exportVisitationExcel(filteredRecords, 'راعينا_تصدير_سريع');
-                        showToast(`تم تصدير ${filteredRecords.length} سجل إلى ملف Excel.`);
-                      }}
-                      disabled={filteredRecords.length === 0}
-                      className="min-h-[44px] flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs sm:text-sm font-bold text-blue-900 hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <Download className="w-4 h-4 shrink-0" />
-                      <span>تصدير ({filteredRecords.length})</span>
-                    </button>
+
+                    {isAdmin ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddYouthDefaultServant(
+                              servantFilter !== 'all' ? servantFilter : undefined
+                            );
+                            setAddYouthModalOpen(true);
+                          }}
+                          className="min-h-[34px] sm:min-h-[38px] flex items-center gap-1.5 rounded-xl bg-blue-900 px-2.5 sm:px-3.5 text-xs font-bold text-white hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                          <span>إضافة شاب</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            exportVisitationExcel(filteredRecords, 'راعينا_تصدير_سريع');
+                            showToast(`تم تصدير ${filteredRecords.length} سجل إلى ملف Excel.`);
+                          }}
+                          disabled={filteredRecords.length === 0}
+                          className="min-h-[34px] sm:min-h-[38px] flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 text-xs font-bold text-blue-900 hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5 shrink-0" />
+                          <span className="hidden sm:inline">تصدير ({filteredRecords.length})</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setServantPinModalOpen(true)}
+                        title="تعديل بياناتي ورقمي السري"
+                        className="min-h-[34px] sm:min-h-[38px] flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 text-[11px] sm:text-xs font-bold text-blue-900 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                        <span>تعديل بياناتي</span>
+                      </button>
+                    )}
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setServantPinModalOpen(true)}
-                    className="min-h-[44px] self-start sm:self-auto flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs sm:text-sm font-bold text-blue-900 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <KeyRound className="w-4 h-4 shrink-0" />
-                    <span>تعديل بياناتي ورقمي السري</span>
-                  </button>
-                )}
+                </div>
+                <p className="text-xs text-slate-500">
+                  اضغط على أي بطاقة للتواصل السريع عبر واتساب أو الاتصال أو المتابعة والتحديث
+                </p>
               </div>
 
               {/* Subtle Phone Registration Nudge for Servants who haven't saved their phone yet */}
@@ -961,106 +1108,126 @@ export default function App() {
                 </section>
               )}
 
-              {/* Top 4 Stats Cards */}
-              <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" aria-label="إحصائيات الافتقاد">
-                <button
-                  type="button"
-                  onClick={() => setActiveFilter('all')}
-                  className={`text-right rounded-2xl border p-4 transition-all cursor-pointer ${
-                    activeFilter === 'all'
-                      ? 'bg-blue-900 text-white border-blue-900 shadow-xs'
-                      : 'bg-white text-slate-900 border-slate-200/90 hover:border-slate-300'
-                  }`}
-                >
-                  <p className={`text-xs font-medium ${activeFilter === 'all' ? 'text-blue-100' : 'text-slate-500'}`}>
-                    إجمالي الشباب
-                  </p>
-                  <p className="text-2xl sm:text-3xl font-extrabold tabular-nums mt-1">
-                    {topStats.total}
-                  </p>
-                </button>
+              {/* Same-Day Birthday & Scheduled Follow-up Notifications Banner */}
+              {!alertsDismissed && totalTodayAlerts > 0 && (
+                <NotificationsBanner
+                  birthdaysToday={todayAlerts.birthdaysToday}
+                  followUpsToday={todayAlerts.followUpsToday}
+                  overdueFollowUps={todayAlerts.overdueFollowUps}
+                  permission={notificationPermission}
+                  enabling={enablingNotifications}
+                  onEnableNotifications={handleEnableNotifications}
+                  onOpenFollowUp={(rec) => {
+                    setEditingTab('timeline');
+                    setEditingRecord(rec);
+                  }}
+                  onDismiss={() => setAlertsDismissed(true)}
+                />
+              )}
 
-                <button
-                  type="button"
-                  onClick={() => setActiveFilter('missing_info')}
-                  className={`text-right rounded-2xl border p-4 transition-all cursor-pointer ${
-                    activeFilter === 'missing_info'
-                      ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
-                      : 'bg-white text-slate-900 border-slate-200/90 hover:border-slate-300'
-                  }`}
-                >
-                  <p className={`text-xs font-medium ${activeFilter === 'missing_info' ? 'text-amber-50' : 'text-slate-500'}`}>
-                    بيانات ناقصة
-                  </p>
-                  <p
-                    className={`text-2xl sm:text-3xl font-extrabold tabular-nums mt-1 ${
-                      activeFilter === 'missing_info' ? 'text-white' : 'text-amber-700'
-                    }`}
-                  >
-                    {topStats.missing}
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveFilter('absent_2_3')}
-                  className={`text-right rounded-2xl border p-4 transition-all cursor-pointer ${
-                    activeFilter === 'absent_2_3'
-                      ? 'bg-blue-900 text-white border-blue-900 shadow-xs'
-                      : 'bg-white text-slate-900 border-slate-200/90 hover:border-slate-300'
-                  }`}
-                >
-                  <p className={`text-xs font-medium ${activeFilter === 'absent_2_3' ? 'text-blue-100' : 'text-slate-500'}`}>
-                    غياب 2–3 أسابيع
-                  </p>
-                  <p
-                    className={`text-2xl sm:text-3xl font-extrabold tabular-nums mt-1 ${
-                      activeFilter === 'absent_2_3' ? 'text-white' : 'text-blue-950'
-                    }`}
-                  >
-                    {topStats.absent2to3}
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveFilter('visit_required')}
-                  className={`text-right rounded-2xl border p-4 transition-all cursor-pointer ${
-                    activeFilter === 'visit_required'
-                      ? 'bg-rose-700 text-white border-rose-700 shadow-xs'
-                      : 'bg-white text-slate-900 border-slate-200/90 hover:border-slate-300'
-                  }`}
-                >
-                  <p className={`text-xs font-medium ${activeFilter === 'visit_required' ? 'text-rose-100' : 'text-slate-500'}`}>
-                    زيارات منزلية مطلوبة
-                  </p>
-                  <p
-                    className={`text-2xl sm:text-3xl font-extrabold tabular-nums mt-1 ${
-                      activeFilter === 'visit_required' ? 'text-white' : 'text-rose-700'
-                    }`}
-                  >
-                    {topStats.visitRequired}
-                  </p>
-                </button>
+              {/* Compact 6 Single-Line Interactive Stat Cards */}
+              <section
+                className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-2.5"
+                aria-label="إحصائيات الافتقاد"
+              >
+                {[
+                  {
+                    key: 'all' as FilterKey,
+                    label: 'إجمالي الشباب',
+                    count: topStats.total,
+                    activeCard: 'bg-blue-900 text-white border-blue-900 shadow-xs',
+                    idleCount: 'text-blue-900 bg-blue-50 border-blue-200/80',
+                    activeCount: 'bg-white/20 text-white border-white/20',
+                  },
+                  {
+                    key: 'missing_info' as FilterKey,
+                    label: 'بيانات ناقصة',
+                    count: topStats.missing,
+                    activeCard: 'bg-amber-600 text-white border-amber-600 shadow-xs',
+                    idleCount: 'text-amber-700 bg-amber-50 border-amber-200/80',
+                    activeCount: 'bg-white/20 text-white border-white/20',
+                  },
+                  {
+                    key: 'birthday_week' as FilterKey,
+                    label: 'أعياد ميلاد',
+                    count: topStats.birthdayWeek,
+                    activeCard: 'bg-emerald-600 text-white border-emerald-600 shadow-xs',
+                    idleCount: 'text-emerald-700 bg-emerald-50 border-emerald-200/80',
+                    activeCount: 'bg-white/20 text-white border-white/20',
+                  },
+                  {
+                    key: 'absent_2_3' as FilterKey,
+                    label: 'غياب 2–3 أسابيع',
+                    count: topStats.absent2to3,
+                    activeCard: 'bg-indigo-700 text-white border-indigo-700 shadow-xs',
+                    idleCount: 'text-indigo-700 bg-indigo-50 border-indigo-200/80',
+                    activeCount: 'bg-white/20 text-white border-white/20',
+                  },
+                  {
+                    key: 'visit_required' as FilterKey,
+                    label: 'مطلوب زيارة',
+                    count: topStats.visitRequired,
+                    activeCard: 'bg-rose-700 text-white border-rose-700 shadow-xs',
+                    idleCount: 'text-rose-700 bg-rose-50 border-rose-200/80',
+                    activeCount: 'bg-white/20 text-white border-white/20',
+                  },
+                  {
+                    key: 'has_prayer' as FilterKey,
+                    label: 'طلبات صلاة',
+                    count: topStats.prayerRequests,
+                    activeCard: 'bg-violet-700 text-white border-violet-700 shadow-xs',
+                    idleCount: 'text-violet-700 bg-violet-50 border-violet-200/80',
+                    activeCount: 'bg-white/20 text-white border-white/20',
+                  },
+                ].map((card) => {
+                  const isActive = activeFilter === card.key;
+                  return (
+                    <button
+                      key={card.key}
+                      type="button"
+                      onClick={() => setActiveFilter(card.key)}
+                      className={`min-h-[46px] flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-right transition-all cursor-pointer ${
+                        isActive
+                          ? card.activeCard
+                          : 'bg-white text-slate-800 border-slate-200/90 hover:border-slate-300 hover:bg-slate-50/70'
+                      }`}
+                    >
+                      <span
+                        className={`text-xs sm:text-sm font-bold truncate ${
+                          isActive ? 'text-white' : 'text-slate-700'
+                        }`}
+                      >
+                        {card.label}
+                      </span>
+                      <span
+                        className={`font-code text-sm sm:text-base font-extrabold tabular-nums min-w-[30px] text-center px-2 py-0.5 rounded-lg border shrink-0 ${
+                          isActive ? card.activeCount : card.idleCount
+                        }`}
+                      >
+                        {card.count}
+                      </span>
+                    </button>
+                  );
+                })}
               </section>
 
-              {/* Search, Admin Servant Dropdown & Smart Filter Controls */}
-              <section className="space-y-3">
-                <div className="flex flex-col sm:flex-row gap-3">
+              {/* Prominent Search Bar, Admin Servant Dropdown & Simplified Filter Controls */}
+              <section className="space-y-2.5">
+                <div className="flex flex-col sm:flex-row gap-2.5">
                   <div className="relative flex-1">
                     <input
                       type="search"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="ابحث باسم الشاب، كود الشاب، أو رقم التليفون..."
-                      className="w-full min-h-[46px] rounded-xl border border-slate-200 bg-white pr-11 pl-10 text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                      className="w-full min-h-[52px] rounded-2xl border-2 border-blue-900/20 bg-white pr-12 pl-10 text-sm sm:text-base font-medium text-slate-900 placeholder:text-slate-400 shadow-xs focus:border-blue-900 focus:outline-none focus:ring-4 focus:ring-blue-900/12 transition-all"
                     />
-                    <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Search className="w-5 h-5 text-blue-900/70 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
                     {searchQuery && (
                       <button
                         type="button"
                         onClick={() => setSearchQuery('')}
-                        className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        className="absolute left-3 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
                         aria-label="مسح البحث"
                       >
                         <X className="w-4 h-4" />
@@ -1074,7 +1241,7 @@ export default function App() {
                         value={servantFilter}
                         onChange={(e) => setServantFilter(e.target.value)}
                         aria-label="تصفية حسب الخادم"
-                        className="w-full min-h-[46px] appearance-none rounded-xl border border-slate-200 bg-white pr-4 pl-10 text-sm font-semibold text-slate-800 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                        className="w-full min-h-[52px] appearance-none rounded-2xl border-2 border-slate-200 bg-white pr-4 pl-10 text-sm font-semibold text-slate-800 shadow-2xs focus:border-blue-900 focus:outline-none focus:ring-4 focus:ring-blue-900/10"
                       >
                         <option value="all">كل الخدام ({distinctServants.length})</option>
                         {distinctServants.map((name) => (
@@ -1088,7 +1255,7 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Interactive Filter Wrapped Bar (All options cleanly visible on desktop & mobile) */}
+                {/* Simplified Filter Row (الكل + بدون تواصل + Admin-only الأرشيف) */}
                 <div
                   role="group"
                   aria-label="فلاتر الافتقاد السريعة"
@@ -1099,36 +1266,24 @@ export default function App() {
                     const displayLabel =
                       f.key === 'neglected_14d' ? `بدون تواصل (+${neglectedDays} يوم)` : f.label;
                     const countBadge =
-                      f.key === 'due_followup' && topStats.dueFollowUps > 0
-                        ? topStats.dueFollowUps
-                        : f.key === 'neglected_14d' && topStats.neglected14d > 0
+                      f.key === 'neglected_14d' && topStats.neglected14d > 0
                         ? topStats.neglected14d
-                        : f.key === 'birthday_week' && topStats.birthdayWeek > 0
-                        ? topStats.birthdayWeek
-                        : f.key === 'has_prayer' && topStats.prayerRequests > 0
-                        ? topStats.prayerRequests
                         : f.key === 'archived' && topStats.archivedCount > 0
                         ? topStats.archivedCount
                         : null;
 
                     const badgeStyle = active
                       ? 'bg-white/20 text-white'
-                      : f.key === 'due_followup'
-                      ? 'bg-amber-100 text-amber-800'
                       : f.key === 'neglected_14d'
                       ? 'bg-rose-100 text-rose-800'
-                      : f.key === 'birthday_week'
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : f.key === 'archived'
-                      ? 'bg-slate-200 text-slate-700'
-                      : 'bg-indigo-100 text-indigo-800';
+                      : 'bg-slate-200 text-slate-700';
 
                     return (
                       <button
                         key={f.key}
                         type="button"
                         onClick={() => setActiveFilter(f.key)}
-                        className={`min-h-[38px] px-3.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
+                        className={`min-h-[38px] px-4 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
                           active
                             ? f.key === 'archived'
                               ? 'bg-slate-800 text-white'
@@ -1139,7 +1294,7 @@ export default function App() {
                         <span>{displayLabel}</span>
                         {countBadge !== null && (
                           <span
-                            className={`text-[11px] font-extrabold tabular-nums px-1.5 py-0.5 rounded-md ${badgeStyle}`}
+                            className={`font-code text-[11px] font-extrabold tabular-nums px-1.5 py-0.5 rounded-md ${badgeStyle}`}
                           >
                             {countBadge}
                           </span>
@@ -1283,12 +1438,13 @@ export default function App() {
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                <div className="space-y-2.5">
                   {filteredRecords.map((record) => (
                     <YouthCard
                       key={record.youth_code}
                       record={record}
                       isAdmin={isAdmin}
+                      autoExpand={Boolean(searchQuery.trim())}
                       onOpenWhatsApp={(rec) => setWhatsappRecord(rec)}
                       onOpenQuickUpdate={(rec) => {
                         setEditingTab('details');
@@ -1332,42 +1488,44 @@ export default function App() {
             />
           )}
 
-          {/* ADMIN IMPORT/EXPORT TAB */}
-          {isAdmin && adminTab === 'import_export' && (
-            <ImportExportTab
-              allRecords={records}
+          {/* ADMIN ANALYTICS TAB (First & default tab for Admin) */}
+          {isAdmin && adminTab === 'analytics' && (
+            <AnalyticsTab
+              records={records}
               allServants={distinctServants}
-              settings={settings}
-              onApplyImport={handleApplyImport}
-              onToast={showToast}
+              servantPhones={settings.servant_phones}
+              onJumpToFilter={(filter) => {
+                setServantFilter('all');
+                setActiveFilter(filter);
+                setAdminTab('followup');
+              }}
+              onJumpToServants={() => setAdminTab('servants')}
             />
           )}
 
-          {/* ADMIN ANALYTICS TAB */}
-          {isAdmin && adminTab === 'analytics' && (
-            <AnalyticsTab records={records} servantPhones={settings.servant_phones} />
-          )}
-
-          {/* ADMIN SETTINGS TAB */}
+          {/* ADMIN SETTINGS TAB (Includes Smart Excel Import/Export card) */}
           {isAdmin && adminTab === 'settings' && (
             <SettingsTab
               settings={settings}
               isOnlineDatabase={isOnlineDb}
+              allRecords={records}
+              allServants={distinctServants}
               onUpdateAdminPin={handleUpdateAdminPin}
-              onOpenSqlModal={() => setSqlModalOpen(true)}
+              onApplyImport={handleApplyImport}
+              onToast={showToast}
               onResetSampleData={handleResetSampleData}
             />
           )}
         </main>
       </div>
 
-      {/* Mobile Fixed Bottom Navigation Bar for Admin (56px, total sticky height = 108px) */}
+      {/* Mobile Fixed Bottom Navigation Bar for Admin (4 clean tabs, Analytics first) */}
       {isAdmin && (
         <nav
           aria-label="التنقل الرئيسي"
           className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
         >
-          <div className="grid grid-cols-5 h-14">
+          <div className="grid grid-cols-4 h-14">
             {ADMIN_NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = adminTab === item.key;
@@ -1376,12 +1534,12 @@ export default function App() {
                   key={item.key}
                   type="button"
                   onClick={() => setAdminTab(item.key)}
-                  className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                  className={`flex flex-col items-center justify-center gap-0.5 px-1 text-[10.5px] font-bold leading-tight text-center transition-colors cursor-pointer ${
                     active ? 'text-blue-900' : 'text-slate-500 hover:text-slate-800'
                   }`}
                 >
-                  <Icon className="w-5 h-5" />
-                  <span className="truncate">{item.label}</span>
+                  <Icon className="w-5 h-5 shrink-0" />
+                  <span className="whitespace-nowrap">{item.label}</span>
                 </button>
               );
             })}

@@ -282,14 +282,22 @@ export function buildBirthdayWhatsAppMessage(record: YouthRecord): string {
 
 export function buildServantReminderWhatsAppMessage(
   servantName: string,
-  totalYouth: number,
-  neglectedCount: number
+  unvisitedYouth: YouthRecord[],
+  totalYouth: number
 ): string {
-  return [
+  const remainingCount = unvisitedYouth.length;
+  const header = [
     `سلام ونعمة يا خادمنا الغالي ${servantName} 🤍`,
-    `تذكير محبة من خدمة راعِينا بمتابعة شبابك هذا الأسبوع (${totalYouth} شاب${neglectedCount > 0 ? `، منهم ${neglectedCount} لم يُسجَّل لهم تواصل منذ أكثر من أسبوعين` : ''}).`,
+    `تذكير محبة من خدمة راعِينا بمتابعة الشباب المتبقيين في قائمتك خلال هذا الأسبوع (${remainingCount} من أصل ${totalYouth}):`,
+  ];
+
+  const namesList = unvisitedYouth.map((rec, idx) => `${idx + 1}. ${rec.youth_name}`);
+
+  const footer = [
     `ادخل على التطبيق وسجل متابعاتك السريعة عشان نطمن عليهم كلهم، ربنا يعوّض تعب محبتك 🙏`,
-  ].join('\n');
+  ];
+
+  return [...header, '', ...namesList, '', ...footer].join('\n');
 }
 
 function escapeVCardValue(val: string): string {

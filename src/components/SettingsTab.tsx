@@ -1,28 +1,99 @@
 import React, { useState } from 'react';
-import { Check, Database, KeyRound, RotateCcw, Smartphone } from 'lucide-react';
-import type { AppSettings } from '../types/visitation';
+import { Check, ChevronDown, FileSpreadsheet, KeyRound, RotateCcw } from 'lucide-react';
+import type { AppSettings, YouthRecord } from '../types/visitation';
 import { normalizeDigits } from '../utils/helpers';
-import { PWAInstallButton } from './PWAInstallButton';
+import { ImportExportTab } from './ImportExportTab';
 
 interface SettingsTabProps {
   settings: AppSettings;
   isOnlineDatabase: boolean;
+  allRecords: YouthRecord[];
+  allServants: string[];
   onUpdateAdminPin: (newPin: string) => Promise<void>;
-  onOpenSqlModal: () => void;
+  onApplyImport: (
+    mergedAll: YouthRecord[],
+    upsertedRows: YouthRecord[],
+    markAsLatest: boolean
+  ) => Promise<void>;
+  onToast: (message: string) => void;
   onResetSampleData: () => Promise<void>;
 }
+
+interface SettingsAccordionProps {
+  title: string;
+  subtitle: string;
+  icon: React.ReactNode;
+  badge?: React.ReactNode;
+  isOpen: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}
+
+const SettingsAccordion: React.FC<SettingsAccordionProps> = ({
+  title,
+  subtitle,
+  icon,
+  badge,
+  isOpen,
+  onToggle,
+  children,
+}) => (
+  <section
+    className={`bg-white rounded-2xl border transition-all overflow-hidden ${
+      isOpen ? 'border-blue-900/25 shadow-xs' : 'border-slate-200/90 hover:border-blue-900/30'
+    }`}
+  >
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={isOpen}
+      className="w-full min-h-[58px] px-3 sm:px-5 py-3 flex items-center justify-between gap-2 text-right cursor-pointer hover:bg-slate-50/70 transition-colors"
+    >
+      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <div className="w-9 h-9 rounded-xl bg-blue-900/10 text-blue-900 flex items-center justify-center shrink-0">
+          {icon}
+        </div>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[13px] sm:text-sm font-bold text-slate-900 leading-snug">{title}</h3>
+          <p className="text-[11px] text-slate-500 leading-snug mt-0.5">{subtitle}</p>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {badge}
+        <ChevronDown
+          className={`w-4 h-4 text-slate-400 transition-transform duration-200 shrink-0 ${
+            isOpen ? 'rotate-180 text-blue-900' : ''
+          }`}
+        />
+      </div>
+    </button>
+
+    {isOpen && <div className="border-t border-slate-100 p-4 sm:p-5">{children}</div>}
+  </section>
+);
 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
   settings,
   isOnlineDatabase,
+  allRecords,
+  allServants,
   onUpdateAdminPin,
-  onOpenSqlModal,
+  onApplyImport,
+  onToast,
   onResetSampleData,
 }) => {
   const [newAdminPin, setNewAdminPin] = useState(settings.admin_pin || '1234');
   const [pinSaved, setPinSaved] = useState(false);
   const [pinError, setPinError] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
+
+  // All cards collapsed by default
+  const [openCards, setOpenCards] = useState<Record<string, boolean>>({});
+
+  const toggleCard = (key: string) => {
+    setOpenCards((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const handleSaveAdminPin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,136 +109,114 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   };
 
   return (
-    <div className="space-y-6 max-w-3xl">
+    <div className="space-y-4 max-w-4xl">
       <div>
-        <h2 className="text-xl font-bold text-slate-900">إعدادات النظام وقاعدة البيانات</h2>
+        <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">البيانات والإعدادات</h2>
         <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-          تغيير الرقم السري لأمين الخدمة، وتجهيز قاعدة بيانات Supabase، وتثبيت تطبيق راعِينا
+          اضغط على أي قسم لفتحه — الاستيراد والتصدير وإعدادات الدخول لأمين الخدمة
         </p>
       </div>
 
-      {/* Admin PIN Settings */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="w-10 h-10 rounded-xl bg-blue-900/10 text-blue-900 flex items-center justify-center shrink-0">
-            <KeyRound className="w-5 h-5" />
-          </div>
-          <div>
-            <h3 className="text-base font-bold text-slate-900">الرقم السري لأمين الخدمة (Admin PIN)</h3>
-            <p className="text-xs text-slate-500">يُستخدم للدخول لصلاحيات الإدارة والاستيراد والتحليلات</p>
-          </div>
-        </div>
-
-        <form onSubmit={handleSaveAdminPin} className="flex flex-col sm:flex-row gap-3">
-          <input
-            type="text"
-            inputMode="numeric"
-            maxLength={8}
-            value={newAdminPin}
-            onChange={(e) => setNewAdminPin(e.target.value)}
-            dir="ltr"
-            className="flex-1 min-h-[46px] rounded-xl border border-slate-300 px-4 text-center font-code text-base font-bold tracking-[0.3em] text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
-          />
-          <button
-            type="submit"
-            className="min-h-[46px] px-6 rounded-xl bg-blue-900 text-white text-sm font-bold hover:bg-blue-800 transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
-          >
-            {pinSaved ? <Check className="w-4 h-4" /> : null}
-            <span>{pinSaved ? 'تم تحديث الرقم السري' : 'حفظ الرقم السري'}</span>
-          </button>
-        </form>
-        {pinError && <p className="text-xs text-rose-700 mt-2">{pinError}</p>}
-      </section>
-
-      {/* Supabase SQL Configuration */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 space-y-4">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-600/10 text-amber-700 flex items-center justify-center shrink-0">
-              <Database className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900">
-                إعدادات قاعدة البيانات (Supabase SQL)
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {isOnlineDatabase
-                  ? 'التطبيق متصل حالياً بقاعدة بيانات Supabase للمزامنة الأونلاين.'
-                  : 'يعمل حالياً في وضع المعاينة المحلي (localStorage). اربط Supabase عبر متغيرات البيئة في Vercel.'}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={onOpenSqlModal}
-          className="min-h-[46px] px-5 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-slate-800 transition-colors flex items-center gap-2 cursor-pointer"
+      <div className="space-y-2.5">
+        {/* 1. Smart Excel Import & Export Card (Collapsed by default) */}
+        <SettingsAccordion
+          title="الاستيراد الذكي والتصدير (Excel)"
+          subtitle="رفع كشف الأسبوع أو تصدير بيانات البرنامج"
+          icon={<FileSpreadsheet className="w-4 h-4 sm:w-5 sm:h-5" />}
+          badge={
+            <span className="font-code text-[11px] font-extrabold text-blue-900 bg-blue-50 border border-blue-200/80 px-2 py-0.5 rounded-lg whitespace-nowrap">
+              {allRecords.length} سجل
+            </span>
+          }
+          isOpen={Boolean(openCards.excel)}
+          onToggle={() => toggleCard('excel')}
         >
-          <Database className="w-4 h-4" />
-          <span>عرض ونسخ كود إنشاء الجداول (Supabase SQL)</span>
-        </button>
-      </section>
+          <ImportExportTab
+            embedded
+            allRecords={allRecords}
+            allServants={allServants}
+            settings={settings}
+            onApplyImport={onApplyImport}
+            onToast={onToast}
+          />
+        </SettingsAccordion>
 
-      {/* PWA Installation Section */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 space-y-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-900/10 text-blue-900 flex items-center justify-center shrink-0">
-            <Smartphone className="w-5 h-5" />
-          </div>
-          <div>
-            <h3 className="text-base font-bold text-slate-900">تثبيت تطبيق راعِينا على الهاتف (PWA)</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              يمكن للخدام تثبيت التطبيق على الشاشة الرئيسية لأندرويد وآيفون للوصول السريع بملء الشاشة.
-            </p>
-          </div>
-        </div>
-        <div className="max-w-xs">
-          <PWAInstallButton variant="full" showFallbackHint />
-        </div>
-      </section>
-
-      {/* Reset Local Sample Data (Preview Mode Only) */}
-      {!isOnlineDatabase && (
-        <section className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6">
-          <h3 className="text-base font-bold text-slate-900">بيانات المعاينة المحلية</h3>
-          <p className="text-xs text-slate-500 mt-1 mb-4">
-            في وضع المعاينة المحلي، يمكنك استعادة البيانات التجريبية الافتراضية في أي وقت.
-          </p>
-          {!confirmReset ? (
+        {/* 2. Admin PIN Card (Collapsed by default) */}
+        <SettingsAccordion
+          title="الرقم السري لأمين الخدمة"
+          subtitle="تعديل رمز الدخول لصلاحيات الإدارة"
+          icon={<KeyRound className="w-4 h-4 sm:w-5 sm:h-5" />}
+          isOpen={Boolean(openCards.pin)}
+          onToggle={() => toggleCard('pin')}
+        >
+          <form onSubmit={handleSaveAdminPin} className="flex flex-col sm:flex-row gap-3">
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={8}
+              value={newAdminPin}
+              onChange={(e) => setNewAdminPin(e.target.value)}
+              dir="ltr"
+              className="flex-1 min-h-[46px] rounded-xl border border-slate-300 px-4 text-center font-code text-base font-bold tracking-[0.3em] text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+            />
             <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              className="min-h-[44px] px-4 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+              type="submit"
+              className="min-h-[46px] px-6 rounded-xl bg-blue-900 text-white text-sm font-bold hover:bg-blue-800 transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
             >
-              <RotateCcw className="w-4 h-4" />
-              <span>استعادة البيانات التجريبية الافتراضية</span>
+              {pinSaved ? <Check className="w-4 h-4" /> : null}
+              <span>{pinSaved ? 'تم تحديث الرقم السري' : 'حفظ الرقم السري'}</span>
             </button>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={async () => {
-                  await onResetSampleData();
-                  setConfirmReset(false);
-                }}
-                className="min-h-[44px] px-4 rounded-xl bg-rose-700 text-white text-xs sm:text-sm font-bold hover:bg-rose-800 cursor-pointer"
-              >
-                تأكيد الاستعادة
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmReset(false)}
-                className="min-h-[44px] px-4 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                إلغاء
-              </button>
+          </form>
+          {pinError && <p className="text-xs text-rose-700 mt-2">{pinError}</p>}
+        </SettingsAccordion>
+
+        {/* 3. Reset Local Sample Data (Preview Mode Only, Collapsed by default) */}
+        {!isOnlineDatabase && (
+          <SettingsAccordion
+            title="بيانات المعاينة المحلية"
+            subtitle="استعادة البيانات التجريبية الافتراضية في وضع المعاينة المحلي"
+            icon={<RotateCcw className="w-5 h-5" />}
+            isOpen={Boolean(openCards.sample)}
+            onToggle={() => toggleCard('sample')}
+          >
+            <div className="space-y-3">
+              <p className="text-xs text-slate-500">
+                في وضع المعاينة المحلي، يمكنك استعادة البيانات التجريبية الافتراضية في أي وقت.
+              </p>
+              {!confirmReset ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(true)}
+                  className="min-h-[44px] px-4 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>استعادة البيانات التجريبية الافتراضية</span>
+                </button>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await onResetSampleData();
+                      setConfirmReset(false);
+                    }}
+                    className="min-h-[44px] px-4 rounded-xl bg-rose-700 text-white text-xs sm:text-sm font-bold hover:bg-rose-800 cursor-pointer"
+                  >
+                    تأكيد الاستعادة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(false)}
+                    className="min-h-[44px] px-4 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    إلغاء
+                  </button>
+                </div>
+              )}
             </div>
-          )}
-        </section>
-      )}
+          </SettingsAccordion>
+        )}
+      </div>
     </div>
   );
 };
-
-

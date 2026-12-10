@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Archive,
   ArchiveRestore,
   Cake,
   Calendar,
+  ChevronDown,
   ClipboardEdit,
   ContactRound,
   Flag,
@@ -31,6 +32,7 @@ import {
 interface YouthCardProps {
   record: YouthRecord;
   isAdmin: boolean;
+  autoExpand?: boolean;
   onOpenWhatsApp: (record: YouthRecord) => void;
   onOpenQuickUpdate: (record: YouthRecord) => void;
   onOpenFollowUpLog: (record: YouthRecord) => void;
@@ -41,12 +43,21 @@ interface YouthCardProps {
 export const YouthCard: React.FC<YouthCardProps> = ({
   record,
   isAdmin,
+  autoExpand = false,
   onOpenWhatsApp,
   onOpenQuickUpdate,
   onOpenFollowUpLog,
   onContactSaved,
   onRestoreArchived,
 }) => {
+  const [manualExpanded, setManualExpanded] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    setManualExpanded(null);
+  }, [autoExpand]);
+
+  const isExpanded = manualExpanded !== null ? manualExpanded : autoExpand;
+
   const missing = isMissingInfo(record);
   const needsVisit = record.visit_required === 'نعم';
   const followUpDue = isFollowUpDue(record);
@@ -81,15 +92,93 @@ export const YouthCard: React.FC<YouthCardProps> = ({
     onContactSaved(record.youth_name);
   };
 
+  const toggleExpand = () => {
+    setManualExpanded(!isExpanded);
+  };
+
+  if (!isExpanded) {
+    return (
+      <article
+        className={`rounded-2xl border transition-all hover:border-blue-900/30 hover:shadow-2xs ${cardBorderAccent}`}
+      >
+        <button
+          type="button"
+          onClick={toggleExpand}
+          aria-expanded={false}
+          className="w-full min-h-[54px] px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2.5 text-right cursor-pointer"
+        >
+          {/* Right side: Name + subtle servant name (Admin) + compact alert icons */}
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+              {record.youth_name}
+            </h3>
+
+            {isAdmin && record.servant_name && (
+              <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md truncate max-w-[100px] sm:max-w-[150px] shrink-0">
+                {record.servant_name}
+              </span>
+            )}
+
+            {/* Micro status indicators */}
+            <span className="flex items-center gap-1 shrink-0">
+              {!isArchived && birthdayInfo?.isThisWeek && (
+                <Cake className="w-3.5 h-3.5 text-amber-600" aria-label="عيد ميلاد" />
+              )}
+              {!isArchived && needsVisit && (
+                <Home className="w-3.5 h-3.5 text-rose-600" aria-label="مطلوب زيارة" />
+              )}
+              {!isArchived && followUpDue && (
+                <Calendar className="w-3.5 h-3.5 text-rose-600" aria-label="مستحق المتابعة" />
+              )}
+              {!isArchived && record.priority === 'urgent' && (
+                <Flag className="w-3.5 h-3.5 text-rose-600" aria-label="عاجل" />
+              )}
+              {(isArchived || isPendingArchive) && (
+                <Archive className="w-3.5 h-3.5 text-slate-500" aria-label="أرشيف" />
+              )}
+            </span>
+          </div>
+
+          {/* Left side: Last follow-up date badge + expand chevron */}
+          <div className="flex items-center gap-2 shrink-0">
+            {latestCall ? (
+              <span
+                className="inline-flex items-center gap-1.5 bg-blue-50 text-blue-900 border border-blue-200/80 px-2.5 py-0.5 rounded-lg whitespace-nowrap"
+                title="تاريخ آخر متابعة أو افتقاد"
+              >
+                <History className="w-3.5 h-3.5 text-blue-800 shrink-0" />
+                <span dir="ltr" className="font-code text-xs font-extrabold tabular-nums">
+                  {latestCall.eventDate || formatArabicDateTime(latestCall.date)}
+                </span>
+              </span>
+            ) : (
+              <span className="text-[11px] font-bold text-slate-500 bg-slate-100 border border-slate-200/80 px-2.5 py-0.5 rounded-lg whitespace-nowrap">
+                بدون متابعة
+              </span>
+            )}
+
+            <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+          </div>
+        </button>
+      </article>
+    );
+  }
+
   return (
     <article
-      className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between transition-colors hover:border-slate-300 ${cardBorderAccent}`}
+      className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between transition-colors border-blue-900/25 shadow-xs ${cardBorderAccent}`}
     >
       <div>
-        {/* Card Header */}
-        <div className="flex items-start justify-between gap-3">
+        {/* Expanded Clickable Card Header (tap to collapse back to 1 row) */}
+        <button
+          type="button"
+          onClick={toggleExpand}
+          aria-expanded={true}
+          className="w-full flex items-start justify-between gap-3 text-right cursor-pointer group"
+          title="اضغط لإغلاق البطاقة"
+        >
           <div className="min-w-0">
-            <h3 className="text-base sm:text-lg font-bold text-slate-900 leading-snug truncate">
+            <h3 className="text-base sm:text-lg font-bold text-slate-900 leading-snug truncate group-hover:text-blue-900 transition-colors">
               {record.youth_name}
             </h3>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 mt-1">
@@ -115,17 +204,22 @@ export const YouthCard: React.FC<YouthCardProps> = ({
             </div>
           </div>
 
-          <div className="text-left shrink-0">
-            <p className={`text-sm font-extrabold tabular-nums ${absenceTone}`}>
-              {record.consecutive_absent > 0
-                ? `انقطاع ${record.consecutive_absent} ${record.consecutive_absent === 1 ? 'أسبوع' : 'أسابيع'}`
-                : 'منتظم'}
-            </p>
-            <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
-              حضور {record.attended_count} / {record.total_weeks_2026 || '—'}
-            </p>
+          <div className="flex items-start gap-2 shrink-0">
+            <div className="text-left">
+              <p className={`text-sm font-extrabold tabular-nums ${absenceTone}`}>
+                {record.consecutive_absent > 0
+                  ? `انقطاع ${record.consecutive_absent} ${record.consecutive_absent === 1 ? 'أسبوع' : 'أسابيع'}`
+                  : 'منتظم'}
+              </p>
+              <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                حضور {record.attended_count} / {record.total_weeks_2026 || '—'}
+              </p>
+            </div>
+            <span className="mt-0.5 p-1 rounded-lg bg-slate-100 text-blue-900 group-hover:bg-blue-50 transition-colors">
+              <ChevronDown className="w-4 h-4 rotate-180" />
+            </span>
           </div>
-        </div>
+        </button>
 
         {/* Phone & Attendance Line */}
         <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-3 border-t border-slate-100 text-xs">

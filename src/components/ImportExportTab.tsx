@@ -18,6 +18,7 @@ interface ImportExportTabProps {
   allRecords: YouthRecord[];
   allServants: string[];
   settings: AppSettings;
+  embedded?: boolean;
   onApplyImport: (
     mergedAll: YouthRecord[],
     upsertedRows: YouthRecord[],
@@ -30,6 +31,7 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
   allRecords,
   allServants,
   settings,
+  embedded = false,
   onApplyImport,
   onToast,
 }) => {
@@ -79,17 +81,23 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900">الاستيراد الذكي والتصدير (Excel)</h2>
-        <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-          استيراد الكشف الأسبوعي مع دمج ذكي يحافظ على ملاحظات الخدام، أو تصدير كل بيانات البرنامج في ملف إكسل واحد
-        </p>
-      </div>
+    <div className="space-y-5">
+      {!embedded && (
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">الاستيراد الذكي والتصدير (Excel)</h2>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            استيراد الكشف الأسبوعي مع دمج ذكي يحافظ على ملاحظات الخدام، أو تصدير كل بيانات البرنامج في ملف إكسل واحد
+          </p>
+        </div>
+      )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className={embedded ? 'space-y-4' : 'grid grid-cols-1 lg:grid-cols-12 gap-5 items-start'}>
         {/* Rolling Import Panel */}
-        <section className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 space-y-5">
+        <section
+          className={`${
+            embedded ? '' : 'lg:col-span-7'
+          } bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 space-y-4`}
+        >
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-base font-bold text-slate-900">استيراد ملف Excel (.xlsx)</h3>
             <button
