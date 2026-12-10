@@ -13,6 +13,7 @@ import {
   Phone,
   Search,
   Settings,
+  Share2,
   UserPlus,
   Users,
   X,
@@ -32,6 +33,7 @@ import {
   DEFAULT_WHATSAPP_TEMPLATES,
   getBirthdayInfo,
   getPriorityRank,
+  getServantWeeklyActivity,
   isAbsentTwoToThreeWeeks,
   isArchivedRecord,
   isFollowUpDue,
@@ -55,6 +57,7 @@ import { AddYouthModal } from './components/AddYouthModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { NotificationsBanner } from './components/NotificationsBanner';
+import { ServantWeeklySummaryModal } from './components/ServantWeeklySummaryModal';
 import {
   collectTodayAlerts,
   dispatchDailyNotifications,
@@ -121,6 +124,7 @@ export default function App() {
   const [addYouthModalOpen, setAddYouthModalOpen] = useState(false);
   const [addYouthDefaultServant, setAddYouthDefaultServant] = useState<string | undefined>(undefined);
   const [busyArchiveCode, setBusyArchiveCode] = useState<string | null>(null);
+  const [weeklyShareOpen, setWeeklyShareOpen] = useState(false);
 
   // Notifications state
   const [notificationPermission, setNotificationPermission] = useState<AppNotificationPermission>(
@@ -253,6 +257,11 @@ export default function App() {
   const scopedActiveRecords = useMemo(
     () => scopedRecords.filter((r) => !isArchivedRecord(r)),
     [scopedRecords]
+  );
+
+  const servantWeeklyActivity = useMemo(
+    () => getServantWeeklyActivity(scopedActiveRecords, 7),
+    [scopedActiveRecords]
   );
 
   const isAdminSession = session?.role === 'admin';
@@ -992,8 +1001,8 @@ export default function App() {
               {/* Compact Single-Line Header Row */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <h1 className="text-lg sm:text-2xl font-extrabold text-slate-900 truncate min-w-0">
-                    {isAdmin ? 'متابعة افتقاد الشباب' : `شبابي للمتابعة — ${actorDisplayName}`}
+                  <h1 className="text-base sm:text-2xl font-extrabold text-slate-900 truncate min-w-0">
+                    {isAdmin ? 'متابعة افتقاد الشباب' : `شبابي — ${actorDisplayName}`}
                   </h1>
 
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -1075,9 +1084,25 @@ export default function App() {
                     )}
                   </div>
                 </div>
-                <p className="text-xs text-slate-500">
-                  اضغط على أي بطاقة للتواصل السريع عبر واتساب أو الاتصال أو المتابعة والتحديث
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] sm:text-xs text-slate-500 leading-snug min-w-0">
+                    اضغط على أي بطاقة للتواصل السريع عبر واتساب أو الاتصال أو المتابعة والتحديث
+                  </p>
+                  {!isAdmin && session.servantName && (
+                    <button
+                      type="button"
+                      onClick={() => setWeeklyShareOpen(true)}
+                      title="مشاركة ملخص افتقاد آخر 7 أيام على جروب الخدام"
+                      className="min-h-[32px] px-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                    >
+                      <Share2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>مشاركة الافتقاد</span>
+                      <span className="font-code text-[10px] bg-white/20 px-1.5 py-0.5 rounded-md tabular-nums">
+                        {servantWeeklyActivity.items.length}/{servantWeeklyActivity.totalActive}
+                      </span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Subtle Phone Registration Nudge for Servants who haven't saved their phone yet */}
@@ -1600,15 +1625,25 @@ export default function App() {
       )}
 
       {!isAdmin && session.servantName && (
-        <ServantPinModal
-          open={servantPinModalOpen}
-          servantName={session.servantName}
-          currentPhone={settings.servant_phones?.[session.servantName] || ''}
-          allServantNames={distinctServants}
-          currentExpectedPin={settings.servant_pins[session.servantName] || '0000'}
-          onClose={() => setServantPinModalOpen(false)}
-          onSaveAccount={(updates) => handleUpdateServantAccount(session.servantName!, updates)}
-        />
+        <>
+          <ServantPinModal
+            open={servantPinModalOpen}
+            servantName={session.servantName}
+            currentPhone={settings.servant_phones?.[session.servantName] || ''}
+            allServantNames={distinctServants}
+            currentExpectedPin={settings.servant_pins[session.servantName] || '0000'}
+            onClose={() => setServantPinModalOpen(false)}
+            onSaveAccount={(updates) => handleUpdateServantAccount(session.servantName!, updates)}
+          />
+
+          <ServantWeeklySummaryModal
+            open={weeklyShareOpen}
+            servantName={session.servantName}
+            records={scopedActiveRecords}
+            onClose={() => setWeeklyShareOpen(false)}
+            onToast={showToast}
+          />
+        </>
       )}
 
       {/* Toast Notification */}

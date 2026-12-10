@@ -1,4 +1,9 @@
-import type { CustomWhatsAppTemplate, YouthRecord } from '../types/visitation';
+import type {
+  CallHistoryEntry,
+  CustomWhatsAppTemplate,
+  FollowUpType,
+  YouthRecord,
+} from '../types/visitation';
 
 /**
  * Converts Arabic-Indic digits (٠١٢٣٤٥٦٧٨٩) to Western ASCII digits
@@ -298,6 +303,166 @@ export function buildServantReminderWhatsAppMessage(
   ];
 
   return [...header, '', ...namesList, '', ...footer].join('\n');
+}
+
+export interface ServantWeeklyActivityItem {
+  record: YouthRecord;
+  entries: CallHistoryEntry[];
+  latestDate: string;
+  latestTypeLabel: string;
+  replySummary: string;
+}
+
+function getArabicFollowUpTypeLabel(type?: FollowUpType, note?: string): string {
+  if (type === 'attendance') return 'حضور';
+  if (type === 'visit') return 'زيارة منزلية';
+  if (type === 'whatsapp' || (note && note.includes('واتساب'))) return 'واتساب';
+  if (type === 'call') return 'مكالمة';
+  if (type === 'update') return 'تحديث بيانات';
+  return 'متابعة';
+}
+
+/**
+ * Collects all active youth that the servant contacted, visited, or updated within the last `days` days.
+ */
+export function getServantWeeklyActivity(
+  records: YouthRecord[],
+  days = 7
+): {
+  items: ServantWeeklyActivityItem[];
+  totalActive: number;
+  completionPct: number;
+} {
+  const activeRecords = records.filter((r) => r.archive_status !== 'archived');
+  const cutoffIso = addDaysToToday(-days);
+  const items: ServantWeeklyActivityItem[] = [];
+
+  for (const rec of activeRecords) {
+    const recentEntries = (rec.call_history || [])
+      .filter((entry) => {
+        const entryDate = (entry.eventDate || (entry.date ? entry.date.slice(0, 10) : '')).trim();
+        return Boolean(entryDate) && entryDate >= cutoffIso;
+      })
+      .sort((a, b) => {
+        const aDate = a.eventDate || a.date || '';
+        const bDate = b.eventDate || b.date || '';
+        return bDate.localeCompare(aDate);
+      });
+
+    if (recentEntries.length === 0) continue;
+
+    const latest = recentEntries[0];
+    const latestDate =
+      latest.eventDate?.trim() || (latest.date ? latest.date.slice(0, 10) : getTodayIsoDate());
+    const latestTypeLabel = getArabicFollowUpTypeLabel(latest.type, latest.note);
+
+    // Gather concise unique replies/notes from this week's interactions
+    const uniqueNotes: string[] = [];
+    for (const entry of recentEntries) {
+      const cleaned = (entry.note || '').trim();
+      if (cleaned && !uniqueNotes.includes(cleaned)) {
+        uniqueNotes.push(cleaned);
+      }
+      if (uniqueNotes.length >= 2) break;
+    }
+
+    const replySummary =
+      uniqueNotes.join(' · ') ||
+      rec.notes?.trim() ||
+      (rec.absence_reason?.trim() ? `سبب الغياب: ${rec.absence_reason.trim()}` : 'تم الاطمئنان عليه');
+
+    items.push({
+      record: rec,
+      entries: recentEntries,
+      latestDate,
+      latestTypeLabel,
+      replySummary,
+    });
+  }
+
+  items.sort((a, b) => b.latestDate.localeCompare(a.latestDate));
+
+  const totalActive = activeRecords.length;
+  const completionPct = totalActive > 0 ? Math.round((items.length / totalActive) * 100) : 0;
+
+  return { items, totalActive, completionPct };
+}
+
+export function buildServantWeeklyShareMessage(
+  servantName: string,
+  records: YouthRecord[],
+  options?: {
+    includeReplies?: boolean;
+    includeStatusDetails?: boolean;
+    includePrayers?: boolean;
+    days?: number;
+  }
+): string {
+  const days = options?.days ?? 7;
+  const includeReplies = options?.includeReplies ?? true;
+  const includeStatusDetails = options?.includeStatusDetails ?? true;
+  const includePrayers = options?.includePrayers ?? false;
+
+  const { items, totalActive, completionPct } = getServantWeeklyActivity(records, days);
+  const dateLabel = new Intl.DateTimeFormat('ar-AE', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  }).format(new Date());
+
+  const lines: string[] = [
+    `✨ *ملخص افتقاد الأسبوع — الخادم ${servantName}* 🤍`,
+    `🗓️ آخر ${days} أيام (حتى ${dateLabel})`,
+    `📊 تم افتقاد وتحديث: *${items.length} من ${totalActive} شاب* (${completionPct}%)`,
+  ];
+
+  if (items.length > 0) {
+    lines.push('');
+    items.forEach((item, idx) => {
+      const rec = item.record;
+      lines.push(
+        `${idx + 1}. *${rec.youth_name}* — ${item.latestTypeLabel} (${item.latestDate})`
+      );
+
+      if (includeReplies && item.replySummary) {
+        lines.push(`   💬 الرد/المتابعة: ${item.replySummary}`);
+      }
+
+      if (includeStatusDetails) {
+        const details: string[] = [];
+        if (rec.emirate_area?.trim()) {
+          details.push(rec.emirate_area.trim());
+        } else if (rec.in_or_out_uae?.trim()) {
+          details.push(rec.in_or_out_uae.trim());
+        }
+        if (rec.absence_reason?.trim()) {
+          details.push(`السبب: ${rec.absence_reason.trim()}`);
+        }
+        if (rec.visit_required === 'نعم') {
+          details.push('🏠 مطلوب زيارة');
+        }
+        if (rec.next_followup_date?.trim()) {
+          details.push(`📅 متابعة قادمة: ${rec.next_followup_date.trim()}`);
+        }
+        if (details.length > 0) {
+          lines.push(`   📌 ${details.join(' | ')}`);
+        }
+      }
+
+      if (includePrayers && rec.prayer_request?.trim()) {
+        lines.push(`   🙏 طلبة صلاة: ${rec.prayer_request.trim()}`);
+      }
+    });
+  } else {
+    lines.push('', 'لم يتم تسجيل متابعات خلال آخر 7 أيام بعد.');
+  }
+
+  lines.push(
+    '',
+    `🙏 يلا يا إخوتي نشجّع بعض ونكمّل افتقاد شبابنا هذا الأسبوع — ربنا يبارك خدمتكم ويعوّض تعب محبتكم 🤍✨`
+  );
+
+  return lines.join('\n');
 }
 
 function escapeVCardValue(val: string): string {
