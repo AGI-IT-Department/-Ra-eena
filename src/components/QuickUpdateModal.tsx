@@ -22,6 +22,7 @@ import {
   Plus,
   Save,
   Trash2,
+  User,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -164,6 +165,9 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
 }) => {
   // Profile / Qualitative fields state
   const [assignedServant, setAssignedServant] = useState('');
+  const [youthName, setYouthName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [profileError, setProfileError] = useState('');
   const [inOrOutUae, setInOrOutUae] = useState('');
   const [emirateArea, setEmirateArea] = useState('');
   const [absenceReason, setAbsenceReason] = useState('');
@@ -200,6 +204,9 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
   useEffect(() => {
     if (!record) return;
     setAssignedServant(record.servant_name || '');
+    setYouthName(record.youth_name || '');
+    setPhone(record.phone || '');
+    setProfileError('');
     setInOrOutUae(record.in_or_out_uae || '');
     setEmirateArea(record.emirate_area || '');
     setAbsenceReason(record.absence_reason || '');
@@ -283,6 +290,19 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
 
   const handleSaveProfileDetails = async (e: React.FormEvent) => {
     e.preventDefault();
+    setProfileError('');
+
+    const cleanYouthName = youthName.trim().replace(/\s+/g, ' ');
+    if (!cleanYouthName) {
+      setProfileError('يرجى إدخال اسم الشاب.');
+      return;
+    }
+
+    const normalizedNewPhone = normalizeUAEPhone(phone);
+    const oldNormalizedPhone = normalizeUAEPhone(record.phone);
+    const nameChanged = cleanYouthName !== (record.youth_name || '').trim();
+    const phoneChanged = normalizedNewPhone !== oldNormalizedPhone;
+
     const formattedAnotherChurch =
       anotherChurchChoice === 'نعم'
         ? anotherChurchName.trim()
@@ -296,6 +316,10 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
     const servantChanged = finalServant !== record.servant_name;
 
     const summaryPieces = [
+      nameChanged ? `تعديل الاسم: ${cleanYouthName}` : null,
+      phoneChanged
+        ? `تعديل الرقم: ${normalizedNewPhone ? formatPhoneDisplay(normalizedNewPhone) : 'مسح الرقم'}`
+        : null,
       servantChanged ? `نقل للخادم: ${finalServant}` : null,
       inOrOutUae || null,
       emirateArea ? `المنطقة: ${emirateArea}` : null,
@@ -317,6 +341,8 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
 
     const updatedRecord: YouthRecord = {
       ...record,
+      youth_name: cleanYouthName,
+      phone: normalizedNewPhone,
       servant_name: finalServant,
       in_or_out_uae: inOrOutUae.trim(),
       emirate_area: emirateArea.trim(),
@@ -341,7 +367,7 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
 
     await onSave(updatedRecord, {
       keepOpen: false,
-      toastMessage: `تم حفظ تحديث بيانات ${record.youth_name} بنجاح.`,
+      toastMessage: `تم حفظ تحديث بيانات ${cleanYouthName} بنجاح.`,
     });
   };
 
@@ -563,7 +589,7 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
     }
 
     await onSave(updatedRecord, {
-      keepOpen: true,
+      keepOpen: false,
       toastMessage:
         followUpType === 'attendance'
           ? `تم تسجيل حضور ${record.youth_name} في سجل المتابعة.`
@@ -605,37 +631,51 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
       >
         <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto mt-2.5 sm:hidden" />
 
-        {/* Focused, Comfortable Modal Header (No inner tab switcher) */}
-        <div className="px-4 sm:px-5 pt-3.5 pb-3 border-b border-slate-200 bg-slate-50/70">
-          <div className="flex items-start justify-between gap-3">
+        {/* Focused, Compact Modal Header */}
+        <div
+          className={`px-3.5 sm:px-5 border-b border-slate-200 bg-slate-50/80 shrink-0 ${
+            initialTab === 'timeline' ? 'py-2.5' : 'pt-3.5 pb-3'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-2.5">
             <div className="flex items-start gap-2.5 min-w-0">
               <div
-                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                className={`${
+                  initialTab === 'timeline' ? 'w-8 h-8 rounded-lg mt-0.5' : 'w-10 h-10 rounded-xl mt-0.5'
+                } flex items-center justify-center shrink-0 ${
                   initialTab === 'timeline'
                     ? 'bg-amber-600/15 text-amber-700'
                     : 'bg-blue-900/10 text-blue-900'
                 }`}
               >
                 {initialTab === 'timeline' ? (
-                  <History className="w-5 h-5" />
+                  <History className="w-4 h-4" />
                 ) : (
                   <ClipboardEdit className="w-5 h-5" />
                 )}
               </div>
 
               <div className="min-w-0">
-                <p
-                  className={`text-[11px] font-bold leading-none ${
-                    initialTab === 'timeline' ? 'text-amber-700' : 'text-blue-900'
-                  }`}
-                >
-                  {initialTab === 'timeline' ? 'متابعة المخدوم وسجل الحضور' : 'تحديث بيانات المخدوم'}
-                </p>
-                <h3 className="text-base sm:text-lg font-extrabold text-slate-900 truncate mt-1 leading-snug">
-                  {record.youth_name}
-                </h3>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-xs">
-                  <span className="font-code text-slate-700 font-bold">#{record.youth_code}</span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3
+                    className={`font-extrabold text-slate-900 truncate leading-snug ${
+                      initialTab === 'timeline' ? 'text-sm sm:text-base' : 'text-base sm:text-lg'
+                    }`}
+                  >
+                    {record.youth_name}
+                  </h3>
+                  <span
+                    className={`text-[10.5px] font-bold px-1.5 py-0.5 rounded-md ${
+                      initialTab === 'timeline'
+                        ? 'bg-amber-50 text-amber-700 border border-amber-200/70'
+                        : 'bg-blue-50 text-blue-900 border border-blue-200/70'
+                    }`}
+                  >
+                    {initialTab === 'timeline' ? 'سجل المتابعة' : 'تحديث البيانات'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[11px] sm:text-xs">
+                  <span className="font-code text-slate-600 font-bold">#{record.youth_code}</span>
                   {normalizedPhone && (
                     <>
                       <span aria-hidden="true" className="text-slate-300">·</span>
@@ -650,15 +690,17 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                   )}
                   <span aria-hidden="true" className="text-slate-300">·</span>
                   <span
-                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold tabular-nums ${absenceBadgeTone}`}
+                    className={`px-1.5 py-0.5 rounded-md border text-[10.5px] font-bold tabular-nums ${absenceBadgeTone}`}
                   >
                     {record.consecutive_absent > 0
                       ? `انقطاع ${record.consecutive_absent} ${record.consecutive_absent === 1 ? 'أسبوع' : 'أسابيع'}`
                       : 'منتظم'}
                   </span>
-                  <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                    حضور {record.attended_count}
-                  </span>
+                  {initialTab !== 'timeline' && (
+                    <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                      حضور {record.attended_count}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -666,10 +708,10 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200/70 cursor-pointer shrink-0"
+              className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200/70 cursor-pointer shrink-0"
               aria-label="إغلاق"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
           </div>
         </div>
@@ -713,14 +755,62 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                 </div>
               )}
 
-              {/* CARD 1 (Topmost): Personal & Spiritual Info — with Residency first & inline inputs */}
+              {/* CARD 1 (Topmost): Personal & Spiritual Info — Name, Phone, Residency & inline inputs */}
               <section className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-3.5 sm:p-4 space-y-2.5">
                 <p className="text-xs font-extrabold text-blue-950 flex items-center gap-1.5">
                   <Briefcase className="w-4 h-4 text-blue-900 shrink-0" />
                   <span>البيانات الشخصية والروحية للشاب</span>
                 </p>
 
-                {/* First item: Residency or Visit (inline) */}
+                {/* Editable Name & Phone (Available to both Servants and Admins) */}
+                <div className="space-y-2 pb-2.5 border-b border-slate-200/70">
+                  <div className="flex items-center gap-2.5">
+                    <label
+                      htmlFor="youth-edit-name"
+                      className="w-24 sm:w-28 shrink-0 flex items-center gap-1 text-xs font-bold text-slate-700 whitespace-nowrap"
+                    >
+                      <User className="w-3.5 h-3.5 text-blue-900 shrink-0" />
+                      <span>اسم الشاب</span>
+                    </label>
+                    <input
+                      id="youth-edit-name"
+                      type="text"
+                      value={youthName}
+                      onChange={(e) => {
+                        setYouthName(e.target.value);
+                        if (profileError) setProfileError('');
+                      }}
+                      placeholder="الاسم الثلاثي للشاب..."
+                      required
+                      className="flex-1 min-w-0 min-h-[36px] rounded-xl border border-slate-300 bg-white px-3 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <label
+                      htmlFor="youth-edit-phone"
+                      className="w-24 sm:w-28 shrink-0 flex items-center gap-1 text-xs font-bold text-slate-700 whitespace-nowrap"
+                    >
+                      <Phone className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <span>رقم التليفون</span>
+                    </label>
+                    <input
+                      id="youth-edit-phone"
+                      type="tel"
+                      dir="ltr"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="050 123 4567"
+                      className="flex-1 min-w-0 min-h-[36px] rounded-xl border border-slate-300 bg-white px-3 text-xs sm:text-sm font-code font-semibold text-slate-900 text-left focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+                    />
+                  </div>
+
+                  {profileError && (
+                    <p className="text-[11px] font-semibold text-rose-700">{profileError}</p>
+                  )}
+                </div>
+
+                {/* Residency or Visit (inline) */}
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/70">
                   <span className="text-xs font-bold text-slate-800 whitespace-nowrap">إقامة أو زيارة</span>
                   <div className="flex items-center gap-1.5">
@@ -1328,373 +1418,413 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
           </>
         )}
 
-        {/* MODE 2: Dedicated Follow-up & Attendance Logbook */}
+        {/* MODE 2: Dedicated Follow-up & Attendance Logbook (Compact Composer + Spacious Scrollable Timeline) */}
         {initialTab === 'timeline' && (
-          <>
-            <div className="p-5 overflow-y-auto space-y-5 flex-1">
-              {/* Compact Attendance & Follow-up Summary Strip */}
-              <div className="grid grid-cols-3 gap-3 pb-4 border-b border-slate-100 text-xs">
-                <div>
-                  <p className="text-slate-400">إجمالي المتابعات</p>
-                  <p className="text-lg font-extrabold text-blue-950 tabular-nums mt-0.5">
-                    {historyList.length}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-slate-400">حضور مسجّل</p>
-                  <p className="text-lg font-extrabold text-emerald-700 tabular-nums mt-0.5">
-                    {record.attended_count}
-                    {attendanceLogCount > 0 && (
-                      <span className="text-[11px] font-medium text-slate-400 mr-1">
-                        ({attendanceLogCount} بالسجل)
-                      </span>
-                    )}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-slate-400">آخر حضور</p>
-                  <p className="text-sm font-bold text-slate-800 tabular-nums mt-1">
-                    {record.last_attendance || 'غير مسجل'}
-                  </p>
-                </div>
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            {/* Slim 1-Line Summary Metrics Strip */}
+            <div className="px-3.5 sm:px-5 py-1.5 bg-white border-b border-slate-100 flex items-center justify-between gap-2 text-[11px] shrink-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-400 font-medium">المتابعات:</span>
+                <strong className="font-code text-xs font-extrabold text-blue-950 tabular-nums">
+                  {historyList.length}
+                </strong>
+              </div>
+              <span aria-hidden="true" className="text-slate-200">|</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-400 font-medium">الحضور:</span>
+                <strong className="font-code text-xs font-extrabold text-emerald-700 tabular-nums">
+                  {record.attended_count}
+                </strong>
+                {attendanceLogCount > 0 && (
+                  <span className="text-[10px] text-slate-400 hidden sm:inline">
+                    ({attendanceLogCount} بالسجل)
+                  </span>
+                )}
+              </div>
+              <span aria-hidden="true" className="text-slate-200">|</span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-slate-400 font-medium whitespace-nowrap">آخر حضور:</span>
+                <strong dir="ltr" className="font-code text-[11px] font-bold text-slate-700 tabular-nums truncate">
+                  {record.last_attendance || '—'}
+                </strong>
+              </div>
+            </div>
+
+            {/* Ultra-Compact Follow-up Composer (stays slim so maximum room goes to timeline below) */}
+            <form
+              onSubmit={handleAddFollowUpEntry}
+              className="px-3.5 sm:px-5 py-2.5 bg-slate-50/90 border-b border-slate-200/90 space-y-2 shrink-0 max-h-[52vh] overflow-y-auto"
+            >
+              {/* Row 1: Compact Follow-up Type Chips */}
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                {FOLLOWUP_TYPES.map((item) => {
+                  const Icon = item.icon;
+                  const active = followUpType === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setFollowUpType(item.key)}
+                      className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                        active
+                          ? item.activeClass
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{item.key === 'attendance' ? 'حضور' : item.label}</span>
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* New Follow-up / Attendance Composer */}
-              <form
-                onSubmit={handleAddFollowUpEntry}
-                className="rounded-2xl bg-slate-50 border border-slate-200/90 p-4 space-y-3.5"
-              >
-                <p className="text-xs font-bold text-slate-800">تسجيل متابعة جديدة أو حضور</p>
+              {/* Row 2: Details Input */}
+              <input
+                id="followup-text"
+                type="text"
+                value={followUpText}
+                onChange={(e) => setFollowUpText(e.target.value)}
+                aria-label={followUpType === 'attendance' ? 'تفاصيل الحضور' : 'تفاصيل المتابعة'}
+                placeholder={
+                  followUpType === 'attendance'
+                    ? 'تفاصيل الحضور (مثال: حضر الاجتماع وكان مبسوط...)'
+                    : 'اكتب تفاصيل المتابعة (مثال: كلمته واطمأنيت عليه ووعد يحضر الجمعة...)'
+                }
+                className="w-full min-h-[36px] rounded-xl border border-slate-300 bg-white px-3 text-xs sm:text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
+              />
 
-                <div className="flex flex-wrap gap-1.5">
-                  {FOLLOWUP_TYPES.map((item) => {
-                    const Icon = item.icon;
-                    const active = followUpType === item.key;
-                    return (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => setFollowUpType(item.key)}
-                        className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                          active
-                            ? item.activeClass
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5 shrink-0" />
-                        <span>{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+              {/* Row 3: Compact Dual Date Row (Event Date + Optional Next Reminder) */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <label
+                  htmlFor="followup-date"
+                  className="flex items-center justify-between gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 focus-within:border-blue-900"
+                >
+                  <span className="text-[10.5px] font-bold text-slate-500 whitespace-nowrap shrink-0">
+                    التاريخ
+                  </span>
+                  <input
+                    id="followup-date"
+                    type="date"
+                    value={eventDate}
+                    onChange={(e) => setEventDate(e.target.value)}
+                    className="min-w-0 flex-1 bg-transparent text-[11px] font-code font-semibold text-slate-800 focus:outline-none text-left"
+                  />
+                </label>
 
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                  <div className="sm:col-span-4">
-                    <label htmlFor="followup-date" className="block text-[11px] font-semibold text-slate-500 mb-1">
-                      تاريخ اليوم / الحدث
-                    </label>
-                    <input
-                      id="followup-date"
-                      type="date"
-                      value={eventDate}
-                      onChange={(e) => setEventDate(e.target.value)}
-                      className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-code text-slate-900 focus:border-blue-900 focus:outline-none"
-                    />
-                  </div>
-                  <div className="sm:col-span-8">
-                    <label htmlFor="followup-text" className="block text-[11px] font-semibold text-slate-500 mb-1">
-                      {followUpType === 'attendance' ? 'تفاصيل الحضور (اختياري)' : 'تفاصيل المتابعة'}
-                    </label>
-                    <input
-                      id="followup-text"
-                      type="text"
-                      value={followUpText}
-                      onChange={(e) => setFollowUpText(e.target.value)}
-                      placeholder={
-                        followUpType === 'attendance'
-                          ? 'مثال: حضر اجتماع الشباب وكان مبسوط جداً...'
-                          : 'مثال: كلمته واطمأنيت عليه ووعد يحضر الجمعة...'
-                      }
-                      className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-900/15"
-                    />
-                  </div>
-                </div>
-
-                {/* Optional quick reminder date right inside composer */}
-                <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
-                  <label htmlFor="composer-next-date" className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
-                    تذكير للمتابعة القادمة (اختياري):
-                  </label>
+                <label
+                  htmlFor="composer-next-date"
+                  className="flex items-center justify-between gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 focus-within:border-amber-600"
+                >
+                  <span className="text-[10.5px] font-bold text-amber-700 whitespace-nowrap shrink-0">
+                    تذكير
+                  </span>
                   <input
                     id="composer-next-date"
                     type="date"
                     value={nextFollowUpDate}
                     onChange={(e) => setNextFollowUpDate(e.target.value)}
-                    className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-code text-slate-900 focus:border-blue-900 focus:outline-none"
+                    className="min-w-0 flex-1 bg-transparent text-[11px] font-code font-semibold text-slate-800 focus:outline-none text-left"
                   />
-                </div>
-
-                {followUpType === 'attendance' && (
-                  <label className="flex items-center gap-2 text-xs text-emerald-900 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={syncAttendanceStats}
-                      onChange={(e) => setSyncAttendanceStats(e.target.checked)}
-                      className="w-4 h-4 rounded border-emerald-400 text-emerald-700 focus:ring-emerald-700"
-                    />
-                    <span>تحديث «آخر حضور» وزيادة عدد اللقاءات وتصفير أسابيع الانقطاع تلقائياً</span>
-                  </label>
-                )}
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className={`flex-1 min-h-[44px] px-3 rounded-xl text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer ${
-                      followUpType === 'attendance'
-                        ? 'bg-emerald-700 hover:bg-emerald-800'
-                        : 'bg-blue-900 hover:bg-blue-800'
-                    }`}
-                  >
-                    <Plus className="w-4 h-4 shrink-0" />
-                    <span className="truncate">
-                      {saving
-                        ? 'جاري التسجيل...'
-                        : followUpType === 'attendance'
-                        ? 'تسجيل حضور بالسجل'
-                        : 'إضافة المتابعة للسجل'}
-                    </span>
-                  </button>
-
-                  {record.archive_status !== 'archived' && record.archive_status !== 'pending_archive' && (
+                  {nextFollowUpDate && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setShowArchiveForm((prev) => {
-                          const next = !prev;
-                          if (next && !archiveReasonDraft.trim() && followUpText.trim()) {
-                            setArchiveReasonDraft(followUpText.trim());
-                          }
-                          return next;
-                        });
-                        setArchiveError('');
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setNextFollowUpDate('');
                       }}
-                      className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                        showArchiveForm
-                          ? 'border-rose-700 bg-rose-700 text-white'
-                          : 'border-rose-200 bg-white text-rose-700 hover:bg-rose-50'
-                      }`}
-                      title={
-                        isAdmin
-                          ? 'نقل الشاب للأرشيف مباشرة'
-                          : 'طلب نقل الشاب للأرشيف (بعد موافقة أمين الخدمة)'
-                      }
+                      aria-label="مسح التذكير"
+                      className="text-slate-400 hover:text-rose-700 cursor-pointer shrink-0"
                     >
-                      <Archive className="w-4 h-4 shrink-0" />
-                      <span>نقل للأرشيف</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </label>
+              </div>
+
+              {followUpType === 'attendance' && (
+                <label className="flex items-center gap-2 text-[11px] font-medium text-emerald-900 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={syncAttendanceStats}
+                    onChange={(e) => setSyncAttendanceStats(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded border-emerald-400 text-emerald-700 focus:ring-emerald-700"
+                  />
+                  <span>تحديث آخر حضور وزيادة اللقاءات وتصفير الانقطاع تلقائياً</span>
+                </label>
+              )}
+
+              {/* Row 4: Action Buttons */}
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className={`flex-1 min-h-[36px] px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer ${
+                    followUpType === 'attendance'
+                      ? 'bg-emerald-700 hover:bg-emerald-800'
+                      : 'bg-blue-900 hover:bg-blue-800'
+                  }`}
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {saving
+                      ? 'جاري التسجيل...'
+                      : followUpType === 'attendance'
+                      ? 'تسجيل حضور بالسجل'
+                      : 'إضافة المتابعة للسجل'}
+                  </span>
+                </button>
+
+                {record.archive_status !== 'archived' && record.archive_status !== 'pending_archive' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowArchiveForm((prev) => {
+                        const next = !prev;
+                        if (next && !archiveReasonDraft.trim() && followUpText.trim()) {
+                          setArchiveReasonDraft(followUpText.trim());
+                        }
+                        return next;
+                      });
+                      setArchiveError('');
+                    }}
+                    className={`min-h-[36px] px-2.5 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      showArchiveForm
+                        ? 'border-rose-700 bg-rose-700 text-white'
+                        : 'border-rose-200 bg-white text-rose-700 hover:bg-rose-50'
+                    }`}
+                    title={
+                      isAdmin
+                        ? 'نقل الشاب للأرشيف مباشرة'
+                        : 'طلب نقل الشاب للأرشيف (بعد موافقة أمين الخدمة)'
+                    }
+                  >
+                    <Archive className="w-3.5 h-3.5 shrink-0" />
+                    <span>نقل للأرشيف</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Inline Archive Workflow inside Follow-up screen */}
+              {record.archive_status === 'archived' ? (
+                <div className="rounded-xl border border-slate-300 bg-slate-100/80 px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
+                      <Archive className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                      <span>الشاب موجود حالياً في الأرشيف</span>
+                    </p>
+                    {record.archive_reason && (
+                      <p className="text-[11px] text-slate-600 mt-0.5 truncate">
+                        السبب: <strong>{record.archive_reason}</strong>
+                      </p>
+                    )}
+                  </div>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleRestoreFromArchive()}
+                      className="min-h-[30px] px-2.5 rounded-lg bg-blue-900 text-white text-[11px] font-bold hover:bg-blue-800 flex items-center gap-1 shrink-0 cursor-pointer"
+                    >
+                      <ArchiveRestore className="w-3.5 h-3.5" />
+                      <span>استرجاع</span>
                     </button>
                   )}
                 </div>
-
-                {/* Inline Archive Workflow inside Follow-up screen */}
-                {record.archive_status === 'archived' ? (
-                  <div className="rounded-xl border border-slate-300 bg-slate-100/80 p-3 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                        <Archive className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-                        <span>الشاب موجود حالياً في الأرشيف</span>
-                      </p>
-                      {record.archive_reason && (
-                        <p className="text-[11px] text-slate-600 mt-0.5 truncate">
-                          السبب: <strong>{record.archive_reason}</strong>
-                        </p>
-                      )}
-                    </div>
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => void handleRestoreFromArchive()}
-                        className="min-h-[34px] px-3 rounded-lg bg-blue-900 text-white text-xs font-bold hover:bg-blue-800 flex items-center gap-1 shrink-0 cursor-pointer"
-                      >
-                        <ArchiveRestore className="w-3.5 h-3.5" />
-                        <span>استرجاع</span>
-                      </button>
-                    )}
-                  </div>
-                ) : record.archive_status === 'pending_archive' ? (
-                  <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-3 space-y-2">
-                    <p className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+              ) : record.archive_status === 'pending_archive' ? (
+                <div className="rounded-xl border border-amber-300 bg-amber-50/90 px-3 py-2 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <p className="text-[11px] font-bold text-amber-950 flex items-center gap-1.5">
                       <Archive className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                      <span>طلب نقل للأرشيف قيد مراجعة أمين الخدمة</span>
+                      <span>طلب أرشفة قيد مراجعة أمين الخدمة</span>
                     </p>
-                    <p className="text-[11px] text-amber-900">
-                      السبب: <strong>{record.archive_reason || 'غير محدد'}</strong>
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       {isAdmin && (
                         <button
                           type="button"
                           disabled={saving}
                           onClick={() => void handleApproveArchive()}
-                          className="min-h-[34px] px-3 rounded-lg bg-amber-700 text-white text-xs font-bold hover:bg-amber-800 flex items-center gap-1 cursor-pointer"
+                          className="min-h-[28px] px-2.5 rounded-lg bg-amber-700 text-white text-[11px] font-bold hover:bg-amber-800 flex items-center gap-1 cursor-pointer"
                         >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>موافقة وأرشفة</span>
+                          <Check className="w-3 h-3" />
+                          <span>موافقة</span>
                         </button>
                       )}
                       <button
                         type="button"
                         disabled={saving}
                         onClick={() => void handleCancelOrRejectArchive()}
-                        className="min-h-[34px] px-3 rounded-lg border border-amber-300 bg-white text-amber-950 text-xs font-bold hover:bg-amber-100/50 cursor-pointer"
+                        className="min-h-[28px] px-2.5 rounded-lg border border-amber-300 bg-white text-amber-950 text-[11px] font-bold hover:bg-amber-100/50 cursor-pointer"
                       >
-                        {isAdmin ? 'رفض الطلب' : 'إلغاء الطلب'}
+                        {isAdmin ? 'رفض' : 'إلغاء الطلب'}
                       </button>
                     </div>
                   </div>
-                ) : showArchiveForm ? (
-                  <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-bold text-rose-950 flex items-center gap-1.5">
-                        <Archive className="w-3.5 h-3.5 text-rose-700" />
-                        <span>
-                          {isAdmin ? 'نقل الشاب للأرشيف مباشرة' : 'طلب نقل الشاب للأرشيف (بموافقة أمين الخدمة)'}
-                        </span>
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setShowArchiveForm(false)}
-                        className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
-                      >
-                        إلغاء
-                      </button>
-                    </div>
+                  <p className="text-[11px] text-amber-900">
+                    السبب: <strong>{record.archive_reason || 'غير محدد'}</strong>
+                  </p>
+                </div>
+              ) : showArchiveForm ? (
+                <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-bold text-rose-950 flex items-center gap-1.5">
+                      <Archive className="w-3.5 h-3.5 text-rose-700" />
+                      <span>
+                        {isAdmin ? 'نقل الشاب للأرشيف مباشرة' : 'طلب نقل الشاب للأرشيف (بموافقة أمين الخدمة)'}
+                      </span>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setShowArchiveForm(false)}
+                      className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      إلغاء
+                    </button>
+                  </div>
 
-                    <div className="flex flex-wrap gap-1.5">
-                      {ARCHIVE_REASON_CHIPS.map((chip) => {
-                        const active = archiveReasonDraft === chip;
-                        return (
-                          <button
-                            key={chip}
-                            type="button"
-                            onClick={() => setArchiveReasonDraft(chip)}
-                            className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
-                              active
-                                ? 'border-rose-700 bg-rose-700 text-white'
-                                : 'border-rose-200 bg-white text-slate-700 hover:bg-rose-50'
-                            }`}
-                          >
-                            {chip}
-                          </button>
-                        );
-                      })}
-                    </div>
+                  <div className="flex flex-wrap gap-1">
+                    {ARCHIVE_REASON_CHIPS.map((chip) => {
+                      const active = archiveReasonDraft === chip;
+                      return (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() => setArchiveReasonDraft(chip)}
+                          className={`min-h-[26px] px-2 rounded-lg border text-[10.5px] font-bold transition-colors cursor-pointer ${
+                            active
+                              ? 'border-rose-700 bg-rose-700 text-white'
+                              : 'border-rose-200 bg-white text-slate-700 hover:bg-rose-50'
+                          }`}
+                        >
+                          {chip}
+                        </button>
+                      );
+                    })}
+                  </div>
 
+                  <div className="flex items-center gap-1.5">
                     <input
                       type="text"
                       value={archiveReasonDraft}
                       onChange={(e) => setArchiveReasonDraft(e.target.value)}
-                      placeholder="اكتب سبب النقل للأرشيف (مطلوب)..."
-                      className="w-full min-h-[38px] rounded-xl border border-rose-200 bg-white px-3 text-xs sm:text-sm text-slate-900 focus:border-rose-700 focus:outline-none"
+                      placeholder="سبب النقل للأرشيف (مطلوب)..."
+                      className="flex-1 min-w-0 min-h-[34px] rounded-lg border border-rose-200 bg-white px-2.5 text-xs text-slate-900 focus:border-rose-700 focus:outline-none"
                     />
-
-                    {archiveError && <p className="text-xs font-semibold text-rose-700">{archiveError}</p>}
-
                     <button
                       type="button"
                       disabled={saving}
                       onClick={() => void handleRequestArchive()}
-                      className="w-full min-h-[40px] rounded-xl bg-rose-700 text-white text-xs sm:text-sm font-bold hover:bg-rose-800 disabled:opacity-60 transition-colors cursor-pointer"
+                      className="min-h-[34px] px-3 rounded-lg bg-rose-700 text-white text-xs font-bold hover:bg-rose-800 disabled:opacity-60 whitespace-nowrap transition-colors cursor-pointer"
                     >
-                      {isAdmin ? 'تأكيد نقل الشاب للأرشيف' : 'إرسال طلب الأرشفة لأمين الخدمة'}
+                      {isAdmin ? 'تأكيد الأرشفة' : 'إرسال الطلب'}
                     </button>
                   </div>
-                ) : null}
-              </form>
 
-              {/* Filter & Chronological Timeline */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <h4 className="text-xs font-bold text-slate-700">تاريخ المتابعات والحضور</h4>
-                  {historyList.length > 0 && (
-                    <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-[11px] font-bold">
-                      {[
-                        { key: 'all' as const, label: 'الكل' },
-                        { key: 'followups' as const, label: 'متابعات' },
-                        { key: 'attendance' as const, label: 'حضور' },
-                      ].map((tab) => (
-                        <button
-                          key={tab.key}
-                          type="button"
-                          onClick={() => setHistoryFilter(tab.key)}
-                          className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
-                            historyFilter === tab.key
-                              ? 'bg-white text-blue-950 shadow-2xs'
-                              : 'text-slate-500 hover:text-slate-800'
-                          }`}
-                        >
-                          {tab.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  {archiveError && <p className="text-[11px] font-semibold text-rose-700">{archiveError}</p>}
+                </div>
+              ) : null}
+            </form>
+
+            {/* Spacious Dedicated Timeline Section */}
+            <div className="flex-1 min-h-0 flex flex-col bg-white overflow-hidden">
+              {/* Sub-header Bar for History List */}
+              <div className="px-3.5 sm:px-5 py-2 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0 bg-white">
+                <div className="flex items-center gap-1.5">
+                  <h4 className="text-xs font-extrabold text-slate-800">تاريخ المتابعات والحضور</h4>
+                  <span className="font-code text-[10.5px] font-bold text-blue-900 bg-blue-50 border border-blue-200/70 px-1.5 py-0.5 rounded-md tabular-nums">
+                    {filteredHistory.length}
+                  </span>
                 </div>
 
+                {historyList.length > 0 && (
+                  <div className="flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-lg text-[11px] font-bold">
+                    {[
+                      { key: 'all' as const, label: 'الكل' },
+                      { key: 'followups' as const, label: 'متابعات' },
+                      { key: 'attendance' as const, label: 'حضور' },
+                    ].map((tab) => (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setHistoryFilter(tab.key)}
+                        className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
+                          historyFilter === tab.key
+                            ? 'bg-white text-blue-950 shadow-2xs'
+                            : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Scrollable High-Readability Timeline Entries */}
+              <div className="flex-1 min-h-0 overflow-y-auto px-3.5 sm:px-5 py-2.5 pb-safe">
                 {filteredHistory.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center">
-                    <History className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                    <p className="text-sm font-bold text-slate-700">لا توجد سجلات متابعة بعد</p>
-                    <p className="text-xs text-slate-500 mt-1">
-                      سجّل أول مكالمة أو زيارة أو حضور للشاب من النموذج بالأعلى ليُحفظ هنا بشكل منسّق.
+                  <div className="rounded-xl border border-dashed border-slate-200 py-8 px-4 text-center">
+                    <History className="w-7 h-7 text-slate-300 mx-auto mb-1.5" />
+                    <p className="text-xs sm:text-sm font-bold text-slate-700">لا توجد سجلات متابعة بعد</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      سجّل أول مكالمة أو زيارة أو حضور للشاب من الأعلى ليُحفظ هنا بشكل مرتب.
                     </p>
                   </div>
                 ) : (
-                  <ol className="space-y-2.5">
+                  <ol className="relative space-y-2">
                     {filteredHistory.map((entry, idx) => {
                       const meta = getEntryMeta(entry);
                       const EntryIcon = meta.icon;
+                      const displayDate = entry.eventDate || formatArabicDateTime(entry.date);
                       return (
                         <li
                           key={`${entry.date}-${idx}`}
-                          className="rounded-xl bg-white border border-slate-200/90 p-3.5 flex items-start gap-3"
+                          className="group rounded-xl bg-slate-50/60 hover:bg-white border border-slate-200/80 hover:border-slate-300/90 px-3 py-2 transition-colors"
                         >
-                          <div
-                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${meta.iconBg}`}
-                          >
-                            <EntryIcon className="w-4 h-4" />
-                          </div>
-
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center justify-between gap-2 flex-wrap">
-                              <div className="flex items-center gap-2 text-xs">
-                                <span className={`font-bold ${meta.tone}`}>{meta.label}</span>
-                                <span aria-hidden="true" className="text-slate-300">
-                                  ·
-                                </span>
-                                <span className="font-semibold text-slate-700">{entry.servant}</span>
-                              </div>
-
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-[11px] text-slate-500 tabular-nums">
-                                  {entry.eventDate || formatArabicDateTime(entry.date)}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDeleteHistoryEntry(idx)}
-                                  disabled={saving}
-                                  className="p-1 rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
-                                  title="حذف هذا السجل"
-                                  aria-label="حذف السجل"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
+                          <div className="flex items-start gap-2.5">
+                            <div
+                              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${meta.iconBg}`}
+                            >
+                              <EntryIcon className="w-3.5 h-3.5" />
                             </div>
 
-                            <p className="text-xs sm:text-sm text-slate-800 leading-relaxed mt-1">
-                              {entry.note}
-                            </p>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 text-[11px] sm:text-xs min-w-0">
+                                  <span className={`font-extrabold whitespace-nowrap ${meta.tone}`}>
+                                    {meta.label}
+                                  </span>
+                                  <span aria-hidden="true" className="text-slate-300">
+                                    ·
+                                  </span>
+                                  <span className="font-semibold text-slate-700 truncate">
+                                    {entry.servant}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <span
+                                    dir="ltr"
+                                    className="font-code text-[10.5px] font-semibold text-slate-500 tabular-nums"
+                                  >
+                                    {displayDate}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteHistoryEntry(idx)}
+                                    disabled={saving}
+                                    className="p-1 rounded-md text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                                    title="حذف هذا السجل"
+                                    aria-label="حذف السجل"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              <p className="text-xs sm:text-[13px] text-slate-800 leading-relaxed mt-0.5 break-words">
+                                {entry.note}
+                              </p>
+                            </div>
                           </div>
                         </li>
                       );
@@ -1703,17 +1833,7 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                 )}
               </div>
             </div>
-
-            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end pb-safe">
-              <button
-                type="button"
-                onClick={onClose}
-                className="min-h-[44px] px-6 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-              >
-                إغلاق الملف
-              </button>
-            </div>
-          </>
+          </div>
         )}
       </div>
     </div>
