@@ -1,6 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  CalendarDays,
   CheckCircle2,
   Download,
   FileSpreadsheet,
@@ -8,9 +9,11 @@ import {
   Upload,
 } from 'lucide-react';
 import type { AppSettings, ImportSummary, YouthRecord } from '../types/visitation';
+import { isArchivedRecord } from '../utils/helpers';
 import {
   downloadExcelTemplate,
   exportFullProgramExcel,
+  exportVisitationExcel,
   mergeRollingImport,
   parseVisitationExcel,
 } from '../utils/excel';
@@ -23,8 +26,10 @@ interface ImportExportTabProps {
   onApplyImport: (
     mergedAll: YouthRecord[],
     upsertedRows: YouthRecord[],
-    markAsLatest: boolean
+    markAsLatest: boolean,
+    weekLabel?: string
   ) => Promise<void>;
+  onToggleServantWeeklyOnly?: (weeklyOnly: boolean) => Promise<void>;
   onToast: (message: string) => void;
 }
 
@@ -34,14 +39,38 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
   settings,
   embedded = false,
   onApplyImport,
+  onToggleServantWeeklyOnly,
   onToast,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [markAsLatest, setMarkAsLatest] = useState(true);
+  const [includeExistingInBatch, setIncludeExistingInBatch] = useState(false);
+  const [weekLabelOverride, setWeekLabelOverride] = useState('');
   const [importing, setImporting] = useState(false);
+  const [togglingVisibility, setTogglingVisibility] = useState(false);
   const [error, setError] = useState('');
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const [dragOver, setDragOver] = useState(false);
+
+  const activeRecordsCount = useMemo(
+    () => allRecords.filter((r) => !isArchivedRecord(r)).length,
+    [allRecords]
+  );
+
+  const activeWeeklyBatchRecords = useMemo(
+    () => allRecords.filter((r) => !isArchivedRecord(r) && r.is_latest_batch),
+    [allRecords]
+  );
+
+  const handleSwitchServantVisibility = async (weeklyOnly: boolean) => {
+    if (!onToggleServantWeeklyOnly || settings.servant_weekly_only === weeklyOnly) return;
+    setTogglingVisibility(true);
+    try {
+      await onToggleServantWeeklyOnly(weeklyOnly);
+    } finally {
+      setTogglingVisibility(false);
+    }
+  };
 
   const processFile = async (file: File) => {
     setError('');
@@ -56,23 +85,34 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
         markAsLatest,
         fileName: file.name,
         skipped,
+        weekLabelOverride,
+        includeExistingInBatch,
       });
 
       if (result.upsertedRows.length > 0) {
-        await onApplyImport(result.mergedAll, result.upsertedRows, markAsLatest);
+        await onApplyImport(
+          result.mergedAll,
+          result.upsertedRows,
+          markAsLatest,
+          markAsLatest ? result.resolvedWeekLabel : undefined
+        );
       }
 
       setSummary(result.summary);
 
       const dupCount = result.summary.duplicates.length;
-      if (result.summary.added > 0 && dupCount > 0) {
+      const batchTotal = result.summary.added + result.summary.updated;
+      if (batchTotal > 0) {
+        const parts: string[] = [];
+        if (result.summary.added > 0) parts.push(`إضافة ${result.summary.added} شاب جديد`);
+        if (result.summary.updated > 0) parts.push(`إدراج ${result.summary.updated} شاب مسجل مسبقاً في الأسبوع الجديد`);
+        if (dupCount > 0) parts.push(`تجاهل ${dupCount} مكرر`);
         onToast(
-          `تمت إضافة ${result.summary.added} شاب جديد بتاريخ اليوم، وتجاهل ${dupCount} سجل مكرر.`
+          markAsLatest
+            ? `تم اعتماد الأسبوع الجديد للخدام (${parts.join(' · ')}) مع بقاء كل البيانات في لوحة الأدمن.`
+            : `تم بنجاح: ${parts.join(' · ')}.`
         );
-      } else if (result.summary.added > 0) {
-        onToast(
-          `تمت إضافة ${result.summary.added} شاب جديد إلى قاعدة البيانات بتاريخ ${result.summary.addedDate}.`
-        );
+        setWeekLabelOverride('');
       } else if (dupCount > 0) {
         onToast(
           `لم تتم إضافة أي شاب جديد — جميع الصفوف (${dupCount}) مسجلة مسبقاً في قاعدة البيانات.`
@@ -115,26 +155,40 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
         </div>
       )}
 
-      {/* Clean Full-Program Export Action Bar */}
+      {/* Clean Export Action Bar (Full Program + Active Weekly Batch Only) */}
       <div className="rounded-xl bg-blue-950/[0.03] border border-blue-900/15 p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="min-w-0">
-          <p className="text-xs sm:text-sm font-extrabold text-blue-950">تصدير نسخة كاملة (Excel)</p>
+          <p className="text-xs sm:text-sm font-extrabold text-blue-950">تصدير بيانات البرنامج (Excel)</p>
           <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-            يشمل المخدومين ({allRecords.length}) · الخدام ({allServants.length}) · سجل المتابعات
+            الكل: {allRecords.length} شاب · الأسبوع الجديد للخدام: {activeWeeklyBatchRecords.length} شاب · الخدام: {allServants.length}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            exportFullProgramExcel(allRecords, settings, allServants);
-            onToast('تم تصدير كل بيانات المخدومين والخدام وسجل التواصل في ملف Excel واحد.');
-          }}
-          disabled={allRecords.length === 0 && allServants.length === 0}
-          className="min-h-[40px] px-4 rounded-xl bg-blue-900 text-white text-xs font-bold hover:bg-blue-800 disabled:opacity-50 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Download className="w-4 h-4 shrink-0" />
-          <span>تصدير كل البيانات</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              exportVisitationExcel(activeWeeklyBatchRecords, 'راعينا_الأسبوع_الجديد');
+              onToast(`تم تصدير قائمة الأسبوع الجديد (${activeWeeklyBatchRecords.length} شاب) إلى ملف Excel.`);
+            }}
+            disabled={activeWeeklyBatchRecords.length === 0}
+            className="min-h-[38px] px-3 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 text-xs font-bold hover:bg-amber-100 disabled:opacity-50 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+            <span>تصدير الأسبوع الجديد ({activeWeeklyBatchRecords.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              exportFullProgramExcel(allRecords, settings, allServants);
+              onToast('تم تصدير كل بيانات المخدومين والخدام وسجل التواصل في ملف Excel واحد.');
+            }}
+            disabled={allRecords.length === 0 && allServants.length === 0}
+            className="min-h-[38px] px-3.5 rounded-xl bg-blue-900 text-white text-xs font-bold hover:bg-blue-800 disabled:opacity-50 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            <span>تصدير الكل</span>
+          </button>
+        </div>
       </div>
 
       {/* Add-Only Smart Import Section */}
@@ -199,18 +253,56 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
           </p>
         </div>
 
-        {/* Compact Latest Batch Checkbox */}
-        <label className="flex items-center gap-2.5 rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2.5 cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={markAsLatest}
-            onChange={(e) => setMarkAsLatest(e.target.checked)}
-            className="w-4 h-4 rounded border-slate-300 accent-blue-900 shrink-0"
-          />
-          <span className="text-xs font-bold text-slate-700">
-            تمييز الشباب الجدد كأحدث دفعة استيراد
-          </span>
-        </label>
+        {/* Weekly Batch Label + Options */}
+        <div className="space-y-2">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2">
+            <label
+              htmlFor="import-week-label"
+              className="text-[11px] font-bold text-slate-700 whitespace-nowrap shrink-0 flex items-center gap-1"
+            >
+              <CalendarDays className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span>اسم الأسبوع الجديد (اختياري):</span>
+            </label>
+            <input
+              id="import-week-label"
+              type="text"
+              value={weekLabelOverride}
+              onChange={(e) => setWeekLabelOverride(e.target.value)}
+              placeholder="مثال: الأسبوع الثاني — 14 ديسمبر (أو يُقرأ تلقائياً من الإكسل)"
+              className="flex-1 min-w-0 min-h-[34px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-900 focus:border-blue-900 focus:outline-none"
+            />
+          </div>
+
+          <label className="flex items-start gap-2.5 rounded-xl bg-blue-50/70 border border-blue-200/80 px-3 py-2.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={markAsLatest}
+              onChange={(e) => setMarkAsLatest(e.target.checked)}
+              className="w-4 h-4 mt-0.5 rounded border-slate-300 accent-blue-900 shrink-0"
+            />
+            <span className="text-xs font-bold text-blue-950 leading-snug">
+              اعتماد هذا الملف كدفعة الأسبوع الجديد للخدام
+              <span className="block text-[11px] font-medium text-blue-900/75 mt-0.5">
+                يظهر للخدام أسماء هذا الأسبوع فقط بينما تبقى جميع بيانات الشباب السابقة في صفحة الأدمن
+              </span>
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2.5 rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={includeExistingInBatch}
+              onChange={(e) => setIncludeExistingInBatch(e.target.checked)}
+              className="w-4 h-4 mt-0.5 rounded border-slate-300 accent-amber-600 shrink-0"
+            />
+            <span className="text-[11px] font-bold text-slate-700 leading-snug">
+              إدراج الشباب المسجلين مسبقاً ضمن قائمة الأسبوع الجديد وتحديث أرقام الغياب فقط
+              <span className="block font-medium text-slate-500 mt-0.5">
+                عند التفعيل لا يتكرر الشاب ولا تُمسح ملاحظاته أو سجل افتقاده، ويظهر مجدداً للخادم هذا الأسبوع
+              </span>
+            </span>
+          </label>
+        </div>
 
         {error && (
           <div
@@ -251,9 +343,11 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
 
               <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/70 text-center">
                 <div className="rounded-lg bg-white/80 px-2 py-1.5">
-                  <p className="text-[10px] font-semibold text-emerald-800">تمت إضافتهم</p>
+                  <p className="text-[10px] font-semibold text-emerald-800">
+                    {summary.updated > 0 ? 'جدد + أُدرجوا للأسبوع' : 'تمت إضافتهم'}
+                  </p>
                   <p className="font-code text-base font-extrabold text-emerald-700 tabular-nums">
-                    {summary.added}
+                    {summary.added + summary.updated}
                   </p>
                 </div>
                 <div className="rounded-lg bg-white/80 px-2 py-1.5">
@@ -274,6 +368,40 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
                 <p className="text-[11px] text-amber-800">
                   تم تجاوز {summary.skipped} صف لعدم وجود قيمة في عمود &laquo;كود الشاب&raquo;.
                 </p>
+              )}
+
+              {onToggleServantWeeklyOnly && (
+                <div className="pt-2 border-t border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-slate-700">
+                    ما يظهر للخدام الآن بعد الاستيراد:
+                  </span>
+                  <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      disabled={togglingVisibility}
+                      onClick={() => void handleSwitchServantVisibility(true)}
+                      className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                        settings.servant_weekly_only
+                          ? 'bg-amber-600 text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      الجديد فقط ({activeWeeklyBatchRecords.length})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={togglingVisibility}
+                      onClick={() => void handleSwitchServantVisibility(false)}
+                      className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                        !settings.servant_weekly_only
+                          ? 'bg-blue-900 text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      الكل ({activeRecordsCount})
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
 

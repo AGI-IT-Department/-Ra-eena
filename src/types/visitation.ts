@@ -65,6 +65,8 @@ export interface AppSettings {
   servant_pins: Record<string, string>;
   servant_phones: Record<string, string>;
   whatsapp_templates: CustomWhatsAppTemplate[];
+  servant_weekly_only: boolean;
+  active_week_label: string;
 }
 
 export type UserRole = 'admin' | 'servant';

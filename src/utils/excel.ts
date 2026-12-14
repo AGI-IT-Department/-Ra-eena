@@ -212,36 +212,48 @@ function normalizePhoneKey(phone: string): string {
 }
 
 /**
- * Add-Only Smart Import with Duplicate Protection:
- * - NEVER deletes or overwrites existing records in the database.
+ * Smart Weekly & Add-Only Import with Duplicate Protection:
+ * - NEVER deletes existing records in the database or erases pastoral notes/call history.
  * - Detects duplicates by youth_code, normalized phone, or normalized youth_name
  *   (both against existing DB records and within the uploaded Excel file).
- * - Duplicates are skipped and reported back to the user in summary.duplicates.
+ * - By default (includeExistingInBatch = false): duplicates are skipped and reported in summary.duplicates.
+ * - When includeExistingInBatch = true: matched existing youth are safely included in the new weekly
+ *   batch (is_latest_batch = true) with ONLY their absence/attendance counts refreshed, preserving 100%
+ *   of their notes, call history, phone, emirate, job, and personal fields.
  * - Genuinely new youth are appended with added_at = today (YYYY-MM-DD).
  */
 export function mergeRollingImport(
   existingRecords: YouthRecord[],
   importedRows: ParsedExcelRow[],
-  options: { markAsLatest: boolean; fileName: string; skipped: number }
+  options: {
+    markAsLatest: boolean;
+    fileName: string;
+    skipped: number;
+    weekLabelOverride?: string;
+    includeExistingInBatch?: boolean;
+  }
 ): {
   mergedAll: YouthRecord[];
   upsertedRows: YouthRecord[];
+  resolvedWeekLabel: string;
   summary: ImportSummary;
 } {
   const now = new Date().toISOString();
   const todayIso = now.slice(0, 10);
+  const customWeekLabel = (options.weekLabelOverride || '').trim();
+  const includeExisting = Boolean(options.includeExistingInBatch);
 
-  const existingCodes = new Set<string>();
-  const existingPhones = new Set<string>();
-  const existingNames = new Set<string>();
+  const existingByCode = new Map<string, YouthRecord>();
+  const existingByPhone = new Map<string, YouthRecord>();
+  const existingByName = new Map<string, YouthRecord>();
 
   existingRecords.forEach((rec) => {
     const codeKey = normalizeDigits(rec.youth_code).trim();
-    if (codeKey) existingCodes.add(codeKey);
+    if (codeKey) existingByCode.set(codeKey, rec);
     const phoneKey = normalizePhoneKey(rec.phone);
-    if (phoneKey) existingPhones.add(phoneKey);
+    if (phoneKey) existingByPhone.set(phoneKey, rec);
     const nameKey = normalizeArabicNameKey(rec.youth_name);
-    if (nameKey) existingNames.add(nameKey);
+    if (nameKey) existingByName.set(nameKey, rec);
   });
 
   const seenFileCodes = new Set<string>();
@@ -249,39 +261,16 @@ export function mergeRollingImport(
   const seenFileNames = new Set<string>();
 
   const addedRows: YouthRecord[] = [];
+  const updatedMap = new Map<string, YouthRecord>();
   const duplicates: DuplicateImportItem[] = [];
+
+  const firstImportedWeek = importedRows.find((r) => r.week_label.trim())?.week_label.trim() || '';
+  const resolvedWeekLabel = customWeekLabel || firstImportedWeek || `دفعة ${todayIso}`;
 
   for (const row of importedRows) {
     const codeKey = normalizeDigits(row.youth_code).trim();
     const phoneKey = normalizePhoneKey(row.phone);
     const nameKey = normalizeArabicNameKey(row.youth_name);
-
-    if (codeKey && existingCodes.has(codeKey)) {
-      duplicates.push({
-        youth_code: row.youth_code,
-        youth_name: row.youth_name,
-        reason: 'كود الشاب مسجل مسبقاً',
-      });
-      continue;
-    }
-
-    if (phoneKey && existingPhones.has(phoneKey)) {
-      duplicates.push({
-        youth_code: row.youth_code,
-        youth_name: row.youth_name,
-        reason: 'رقم التليفون مسجل مسبقاً',
-      });
-      continue;
-    }
-
-    if (nameKey && existingNames.has(nameKey)) {
-      duplicates.push({
-        youth_code: row.youth_code,
-        youth_name: row.youth_name,
-        reason: 'الاسم مسجل مسبقاً',
-      });
-      continue;
-    }
 
     if (
       (codeKey && seenFileCodes.has(codeKey)) ||
@@ -296,12 +285,59 @@ export function mergeRollingImport(
       continue;
     }
 
+    const matchedExisting =
+      (codeKey && existingByCode.get(codeKey)) ||
+      (phoneKey && existingByPhone.get(phoneKey)) ||
+      (nameKey && existingByName.get(nameKey)) ||
+      null;
+
+    if (matchedExisting) {
+      if (includeExisting && !isArchivedRecord(matchedExisting)) {
+        const refreshed: YouthRecord = {
+          ...matchedExisting,
+          week_label: customWeekLabel || row.week_label || matchedExisting.week_label,
+          servant_name:
+            row.servant_name && row.servant_name !== 'غير معين'
+              ? row.servant_name
+              : matchedExisting.servant_name,
+          last_attendance: row.last_attendance || matchedExisting.last_attendance,
+          reference_date: row.reference_date || todayIso,
+          total_weeks_2026: row.total_weeks_2026 || matchedExisting.total_weeks_2026,
+          attended_count: row.attended_count || matchedExisting.attended_count,
+          consecutive_absent: row.consecutive_absent,
+          total_absent_2026: row.total_absent_2026 || matchedExisting.total_absent_2026,
+          is_latest_batch: true,
+          updated_at: now,
+        };
+        updatedMap.set(matchedExisting.youth_code, refreshed);
+        if (codeKey) seenFileCodes.add(codeKey);
+        if (phoneKey) seenFilePhones.add(phoneKey);
+        if (nameKey) seenFileNames.add(nameKey);
+        continue;
+      }
+
+      const reason =
+        codeKey && existingByCode.has(codeKey)
+          ? 'كود الشاب مسجل مسبقاً'
+          : phoneKey && existingByPhone.has(phoneKey)
+          ? 'رقم التليفون مسجل مسبقاً'
+          : 'الاسم مسجل مسبقاً';
+
+      duplicates.push({
+        youth_code: row.youth_code,
+        youth_name: row.youth_name,
+        reason,
+      });
+      continue;
+    }
+
     if (codeKey) seenFileCodes.add(codeKey);
     if (phoneKey) seenFilePhones.add(phoneKey);
     if (nameKey) seenFileNames.add(nameKey);
 
     const created: YouthRecord = {
       ...row,
+      week_label: customWeekLabel || row.week_label || resolvedWeekLabel,
       reference_date: row.reference_date || todayIso,
       added_at: todayIso,
       archive_status: 'active',
@@ -312,19 +348,28 @@ export function mergeRollingImport(
     addedRows.push(created);
   }
 
-  const preservedExisting =
-    addedRows.length > 0 && options.markAsLatest
-      ? existingRecords.map((rec) => ({ ...rec, is_latest_batch: false }))
-      : existingRecords.map((rec) => ({ ...rec }));
+  const updatedExistingRows = Array.from(updatedMap.values());
+  const upsertedRows = [...addedRows, ...updatedExistingRows];
+  const hasBatchChanges = upsertedRows.length > 0;
+
+  const preservedExisting = existingRecords.map((rec) => {
+    const refreshed = updatedMap.get(rec.youth_code);
+    if (refreshed) return refreshed;
+    if (hasBatchChanges && options.markAsLatest) {
+      return { ...rec, is_latest_batch: false };
+    }
+    return { ...rec };
+  });
 
   const mergedAll = [...addedRows, ...preservedExisting];
 
   return {
     mergedAll,
-    upsertedRows: addedRows,
+    upsertedRows,
+    resolvedWeekLabel,
     summary: {
       added: addedRows.length,
-      updated: 0,
+      updated: updatedExistingRows.length,
       skipped: options.skipped,
       duplicates,
       total: importedRows.length,

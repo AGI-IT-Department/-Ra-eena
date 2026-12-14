@@ -24,6 +24,7 @@ const META_ENTRY_MARKER = '__raeena_meta__';
 const TEMPLATES_SETTINGS_KEY = '__whatsapp_templates__';
 const PHONES_SETTINGS_KEY = '__servant_phones__';
 const ADMINS_SETTINGS_KEY = '__admin_accounts__';
+const WEEKLY_CONFIG_SETTINGS_KEY = '__weekly_batch_config__';
 const DEFAULT_ADMIN_NAME = 'أمين الخدمة';
 
 interface EmbeddedYouthMeta {
@@ -83,6 +84,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   servant_pins: {},
   servant_phones: {},
   whatsapp_templates: DEFAULT_WHATSAPP_TEMPLATES,
+  servant_weekly_only: true,
+  active_week_label: '',
 };
 
 function isMetaEntry(item: unknown): item is EmbeddedYouthMeta {
@@ -239,6 +242,8 @@ function unpackSettings(raw: {
   servant_pins?: unknown;
   servant_phones?: unknown;
   whatsapp_templates?: unknown;
+  servant_weekly_only?: unknown;
+  active_week_label?: unknown;
 }): AppSettings {
   const adminPin =
     typeof raw.admin_pin === 'string' && raw.admin_pin.trim() ? raw.admin_pin.trim() : '1234';
@@ -252,6 +257,19 @@ function unpackSettings(raw: {
   const cleanPhones: Record<string, string> = {};
   const cleanAdmins: Record<string, string> = {};
   let templates: CustomWhatsAppTemplate[] = DEFAULT_WHATSAPP_TEMPLATES;
+  let servantWeeklyOnly = true;
+  let activeWeekLabel = '';
+
+  const mergeWeeklyConfig = (source: unknown) => {
+    if (!source || typeof source !== 'object') return;
+    const obj = source as Record<string, unknown>;
+    if (typeof obj.servant_weekly_only === 'boolean') {
+      servantWeeklyOnly = obj.servant_weekly_only;
+    }
+    if (typeof obj.active_week_label === 'string') {
+      activeWeekLabel = obj.active_week_label.trim();
+    }
+  };
 
   const mergePhonesObject = (source: unknown) => {
     if (!source || typeof source !== 'object') return;
@@ -309,6 +327,16 @@ function unpackSettings(raw: {
           // Ignore invalid JSON
         }
       }
+    } else if (key === WEEKLY_CONFIG_SETTINGS_KEY) {
+      if (val && typeof val === 'object') {
+        mergeWeeklyConfig(val);
+      } else if (typeof val === 'string') {
+        try {
+          mergeWeeklyConfig(JSON.parse(val));
+        } catch {
+          // Ignore invalid JSON
+        }
+      }
     } else if (typeof val === 'string') {
       cleanPins[key] = val;
     }
@@ -320,6 +348,14 @@ function unpackSettings(raw: {
 
   if (raw.admin_accounts && typeof raw.admin_accounts === 'object') {
     mergeAdminsObject(raw.admin_accounts);
+  }
+
+  if (typeof raw.servant_weekly_only === 'boolean') {
+    servantWeeklyOnly = raw.servant_weekly_only;
+  }
+
+  if (typeof raw.active_week_label === 'string') {
+    activeWeekLabel = raw.active_week_label.trim();
   }
 
   // Backward compatibility: ensure at least one admin account always exists
@@ -348,6 +384,8 @@ function unpackSettings(raw: {
     servant_pins: cleanPins,
     servant_phones: cleanPhones,
     whatsapp_templates: templates,
+    servant_weekly_only: servantWeeklyOnly,
+    active_week_label: activeWeekLabel,
   };
 }
 
@@ -479,6 +517,62 @@ export const dataService = {
     return sanitized;
   },
 
+  async publishWeeklyBatch(
+    selectedYouthCodes: string[],
+    weekLabel?: string
+  ): Promise<YouthRecord[]> {
+    const cleanCodes = Array.from(
+      new Set(selectedYouthCodes.map((c) => c.trim()).filter(Boolean))
+    );
+    const cleanLabel = (weekLabel || '').trim();
+    const now = new Date().toISOString();
+
+    if (supabaseClient) {
+      const { error: resetErr } = await supabaseClient
+        .from('youth_visitation')
+        .update({ is_latest_batch: false })
+        .neq('youth_code', '__never_matches__');
+      if (resetErr) {
+        throw new Error(`تعذر تحديث الدفعة السابقة في Supabase: ${resetErr.message}`);
+      }
+
+      const chunkSize = 200;
+      for (let i = 0; i < cleanCodes.length; i += chunkSize) {
+        const chunk = cleanCodes.slice(i, i + chunkSize);
+        const updatePayload: Record<string, unknown> = {
+          is_latest_batch: true,
+          updated_at: now,
+        };
+        if (cleanLabel) {
+          updatePayload.week_label = cleanLabel;
+        }
+        const { error } = await supabaseClient
+          .from('youth_visitation')
+          .update(updatePayload)
+          .in('youth_code', chunk);
+        if (error) {
+          throw new Error(`تعذر تفعيل دفعة الأسبوع الجديد في Supabase: ${error.message}`);
+        }
+      }
+
+      return this.fetchRecords();
+    }
+
+    const codeSet = new Set(cleanCodes);
+    const current = readLocalRecords();
+    const updated = current.map((rec) => {
+      const inBatch = codeSet.has(rec.youth_code);
+      return {
+        ...rec,
+        is_latest_batch: inBatch,
+        week_label: inBatch && cleanLabel ? cleanLabel : rec.week_label,
+        updated_at: inBatch ? now : rec.updated_at,
+      };
+    });
+    writeLocalRecords(updated);
+    return updated;
+  },
+
   async fetchSettings(): Promise<AppSettings> {
     if (supabaseClient) {
       try {
@@ -526,6 +620,7 @@ export const dataService = {
         key !== TEMPLATES_SETTINGS_KEY &&
         key !== PHONES_SETTINGS_KEY &&
         key !== ADMINS_SETTINGS_KEY &&
+        key !== WEEKLY_CONFIG_SETTINGS_KEY &&
         typeof val === 'string'
       ) {
         cleanServantPins[key] = val;
@@ -543,6 +638,9 @@ export const dataService = {
         settings.whatsapp_templates && settings.whatsapp_templates.length > 0
           ? settings.whatsapp_templates
           : DEFAULT_WHATSAPP_TEMPLATES,
+      servant_weekly_only:
+        typeof settings.servant_weekly_only === 'boolean' ? settings.servant_weekly_only : true,
+      active_week_label: (settings.active_week_label || '').trim(),
     };
 
     writeLocalSettings(cleanSettings);
@@ -554,6 +652,10 @@ export const dataService = {
           [TEMPLATES_SETTINGS_KEY]: cleanSettings.whatsapp_templates,
           [PHONES_SETTINGS_KEY]: cleanSettings.servant_phones,
           [ADMINS_SETTINGS_KEY]: cleanSettings.admin_accounts,
+          [WEEKLY_CONFIG_SETTINGS_KEY]: {
+            servant_weekly_only: cleanSettings.servant_weekly_only,
+            active_week_label: cleanSettings.active_week_label,
+          },
         };
         await supabaseClient.from('raeena_settings').upsert(
           {

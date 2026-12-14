@@ -3,6 +3,7 @@ import {
   BarChart3,
   Bell,
   BellRing,
+  CalendarDays,
   CheckCircle2,
   ChevronDown,
   ClipboardList,
@@ -70,6 +71,7 @@ const SESSION_STORAGE_KEY = 'raeena_auth_session_v1';
 
 const FILTER_OPTIONS: Array<{ key: FilterKey; label: string; adminOnly?: boolean }> = [
   { key: 'all', label: 'الكل' },
+  { key: 'latest_batch', label: 'الأسبوع الجديد', adminOnly: true },
   { key: 'neglected_14d', label: 'بدون تواصل' },
   { key: 'archived', label: 'الأرشيف', adminOnly: true },
 ];
@@ -109,6 +111,8 @@ export default function App() {
     servant_pins: {},
     servant_phones: {},
     whatsapp_templates: DEFAULT_WHATSAPP_TEMPLATES,
+    servant_weekly_only: true,
+    active_week_label: '',
   });
   const [session, setSession] = useState<AuthSession | null>(() => readStoredSession());
   const [loading, setLoading] = useState(true);
@@ -132,6 +136,7 @@ export default function App() {
   const [addYouthDefaultServant, setAddYouthDefaultServant] = useState<string | undefined>(undefined);
   const [busyArchiveCode, setBusyArchiveCode] = useState<string | null>(null);
   const [weeklyShareOpen, setWeeklyShareOpen] = useState(false);
+  const [togglingServantScope, setTogglingServantScope] = useState(false);
 
   // Notifications state
   const [notificationPermission, setNotificationPermission] = useState<AppNotificationPermission>(
@@ -211,16 +216,21 @@ export default function App() {
     localStorage.removeItem(SESSION_STORAGE_KEY);
   };
 
-  // Scope records by role (Servant ONLY sees their own active assigned youth — archived are hidden)
+  // Scope records by role:
+  // - Admin ALWAYS sees ALL youth across all weeks in Follow-up & Analytics.
+  // - Servant ONLY sees their own active youth — and when weekly mode is ON, ONLY this week's new batch (is_latest_batch).
   const scopedRecords = useMemo(() => {
     if (!session) return [];
     if (session.role === 'servant' && session.servantName) {
-      return records.filter(
-        (r) => r.servant_name?.trim() === session.servantName && !isArchivedRecord(r)
-      );
+      return records.filter((r) => {
+        if (r.servant_name?.trim() !== session.servantName) return false;
+        if (isArchivedRecord(r)) return false;
+        if (settings.servant_weekly_only && !r.is_latest_batch) return false;
+        return true;
+      });
     }
     return records;
-  }, [records, session]);
+  }, [records, session, settings.servant_weekly_only]);
 
   // Base records respecting Admin servant dropdown if selected
   const metricBaseRecords = useMemo(() => {
@@ -245,9 +255,21 @@ export default function App() {
     [records]
   );
 
+  const globalActiveSummary = useMemo(() => {
+    let totalActive = 0;
+    let latestBatchActive = 0;
+    for (const r of records) {
+      if (isArchivedRecord(r)) continue;
+      totalActive += 1;
+      if (r.is_latest_batch) latestBatchActive += 1;
+    }
+    return { totalActive, latestBatchActive };
+  }, [records]);
+
   const topStats = useMemo(() => {
     return {
       total: activeMetricBaseRecords.length,
+      latestBatchCount: activeMetricBaseRecords.filter((r) => r.is_latest_batch).length,
       missing: activeMetricBaseRecords.filter(isMissingInfo).length,
       absent2to3: activeMetricBaseRecords.filter(isAbsentTwoToThreeWeeks).length,
       visitRequired: activeMetricBaseRecords.filter((r) => r.visit_required === 'نعم').length,
@@ -612,10 +634,56 @@ export default function App() {
   const handleApplyImport = async (
     mergedAll: YouthRecord[],
     upsertedRows: YouthRecord[],
-    markAsLatest: boolean
+    markAsLatest: boolean,
+    weekLabel?: string
   ) => {
     const updatedList = await dataService.applyRollingImport(mergedAll, upsertedRows, markAsLatest);
     setRecords(updatedList);
+    if (markAsLatest) {
+      const savedSettings = await dataService.saveSettings({
+        ...settings,
+        servant_weekly_only: true,
+        active_week_label: weekLabel?.trim() || settings.active_week_label,
+      });
+      setSettings(savedSettings);
+    }
+  };
+
+  const handlePublishWeeklyBatch = async (youthCodes: string[], weekLabel: string) => {
+    try {
+      const updatedList = await dataService.publishWeeklyBatch(youthCodes, weekLabel);
+      setRecords(updatedList);
+      const savedSettings = await dataService.saveSettings({
+        ...settings,
+        servant_weekly_only: true,
+        active_week_label: weekLabel.trim(),
+      });
+      setSettings(savedSettings);
+      showToast(
+        `تم اعتماد دفعة الأسبوع الجديد (${youthCodes.length} شاب) وإظهارها للخدام مع بقاء كل الشباب في لوحة الأدمن.`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر اعتماد دفعة الأسبوع الجديد.');
+    }
+  };
+
+  const handleToggleServantWeeklyOnly = async (weeklyOnly: boolean) => {
+    if (settings.servant_weekly_only === weeklyOnly) return;
+    setTogglingServantScope(true);
+    try {
+      const saved = await dataService.saveSettings({
+        ...settings,
+        servant_weekly_only: weeklyOnly,
+      });
+      setSettings(saved);
+      showToast(
+        weeklyOnly
+          ? 'تم التفعيل: يرى الخدام دفعة الأسبوع الجديد فقط بينما تبقى كل البيانات في صفحة الأدمن.'
+          : 'تم التبديل: يرى الخدام الآن جميع الشباب المسندين لهم.'
+      );
+    } finally {
+      setTogglingServantScope(false);
+    }
   };
 
   const handleUpdateServantPin = async (servantName: string, newPin: string) => {
@@ -1118,9 +1186,21 @@ export default function App() {
                   </div>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-[11px] sm:text-xs text-slate-500 leading-snug min-w-0">
-                    اضغط على أي بطاقة للتواصل السريع عبر واتساب أو الاتصال أو المتابعة والتحديث
-                  </p>
+                  <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                    {!isAdmin && settings.servant_weekly_only && (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-200/80 px-2 py-0.5 text-[11px] font-extrabold text-amber-900 whitespace-nowrap">
+                        <CalendarDays className="w-3 h-3 text-amber-700 shrink-0" />
+                        <span>
+                          {settings.active_week_label
+                            ? `قائمة الأسبوع: ${settings.active_week_label}`
+                            : 'قائمة الأسبوع الجديد فقط'}
+                        </span>
+                      </span>
+                    )}
+                    <p className="text-[11px] sm:text-xs text-slate-500 leading-snug min-w-0">
+                      اضغط على أي بطاقة للتواصل السريع عبر واتساب أو الاتصال أو المتابعة والتحديث
+                    </p>
+                  </div>
                   {!isAdmin && session.servantName && (
                     <button
                       type="button"
@@ -1137,6 +1217,52 @@ export default function App() {
                   )}
                 </div>
               </div>
+
+              {/* Admin-Only Live Control: Choose what Servants see (Latest Imported Batch Only vs All Youth) */}
+              {isAdmin && (
+                <div className="rounded-2xl border border-amber-200/80 bg-amber-50/55 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <CalendarDays className="w-4 h-4 text-amber-700 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-slate-900 leading-snug">
+                        ما يظهر في صفحات الخدام الآن:{' '}
+                        <span className={settings.servant_weekly_only ? 'text-amber-800' : 'text-blue-900'}>
+                          {settings.servant_weekly_only ? 'الجديد فقط (آخر دفعة)' : 'كل الشباب'}
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-slate-500 leading-snug">
+                        في صفحتك كأمين خدمة تظل كل البيانات متاحة دائماً للمتابعة
+                      </p>
+                    </div>
+                  </div>
+                  <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 shrink-0 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      disabled={togglingServantScope}
+                      onClick={() => void handleToggleServantWeeklyOnly(true)}
+                      className={`min-h-[32px] px-3 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                        settings.servant_weekly_only
+                          ? 'bg-amber-600 text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      الجديد فقط ({globalActiveSummary.latestBatchActive})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={togglingServantScope}
+                      onClick={() => void handleToggleServantWeeklyOnly(false)}
+                      className={`min-h-[32px] px-3 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                        !settings.servant_weekly_only
+                          ? 'bg-blue-900 text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      الكل ({globalActiveSummary.totalActive})
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Subtle Phone Registration Nudge for Servants who haven't saved their phone yet */}
               {!isAdmin && session.servantName && !settings.servant_phones?.[session.servantName] && (
@@ -1298,7 +1424,9 @@ export default function App() {
                     const displayLabel =
                       f.key === 'neglected_14d' ? `بدون تواصل (+${neglectedDays} يوم)` : f.label;
                     const countBadge =
-                      f.key === 'neglected_14d' && topStats.neglected14d > 0
+                      f.key === 'latest_batch' && topStats.latestBatchCount > 0
+                        ? topStats.latestBatchCount
+                        : f.key === 'neglected_14d' && topStats.neglected14d > 0
                         ? topStats.neglected14d
                         : f.key === 'archived' && topStats.archivedCount > 0
                         ? topStats.archivedCount
@@ -1306,6 +1434,8 @@ export default function App() {
 
                     const badgeStyle = active
                       ? 'bg-white/20 text-white'
+                      : f.key === 'latest_batch'
+                      ? 'bg-amber-100 text-amber-900'
                       : f.key === 'neglected_14d'
                       ? 'bg-rose-100 text-rose-800'
                       : 'bg-slate-200 text-slate-700';
@@ -1319,6 +1449,8 @@ export default function App() {
                           active
                             ? f.key === 'archived'
                               ? 'bg-slate-800 text-white'
+                              : f.key === 'latest_batch'
+                              ? 'bg-amber-600 text-white'
                               : 'bg-blue-900 text-white'
                             : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                         }`}
@@ -1461,11 +1593,15 @@ export default function App() {
                   <p className="text-base font-bold text-slate-800">
                     {activeFilter === 'archived'
                       ? 'الأرشيف فارغ حالياً'
+                      : !isAdmin && settings.servant_weekly_only && activeMetricBaseRecords.length === 0
+                      ? 'لا توجد أسماء جديدة مسندة لك في دفعة هذا الأسبوع'
                       : 'لا توجد سجلات مطابقة للفلتر الحالي'}
                   </p>
                   <p className="text-xs sm:text-sm text-slate-500 mt-1">
                     {activeFilter === 'archived'
                       ? 'أي شاب تتم الموافقة على أرشفته سيظهر هنا ويمكنك استعادته في أي وقت.'
+                      : !isAdmin && settings.servant_weekly_only && activeMetricBaseRecords.length === 0
+                      ? 'سيظهر لك هنا شباب الأسبوع الجديد فور اعتمادهم من أمين الخدمة.'
                       : 'جرّب مسح كلمة البحث أو اختيار فلتر «الكل» لعرض جميع الشباب.'}
                   </p>
                 </div>
@@ -1584,6 +1720,8 @@ export default function App() {
               allServants={distinctServants}
               busyArchiveCode={busyArchiveCode}
               onUpdateAdminAccounts={handleUpdateAdminAccounts}
+              onPublishWeeklyBatch={handlePublishWeeklyBatch}
+              onToggleServantWeeklyOnly={handleToggleServantWeeklyOnly}
               onApplyImport={handleApplyImport}
               onRestoreArchived={handleRestoreArchived}
               onToast={showToast}

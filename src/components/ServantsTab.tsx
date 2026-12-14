@@ -56,6 +56,7 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
   onSelectServantFilter,
 }) => {
   const [search, setSearch] = useState('');
+  const [scopeMode, setScopeMode] = useState<'all' | 'weekly'>('all');
   const [expandedServants, setExpandedServants] = useState<Record<string, boolean>>({});
   const [editingPins, setEditingPins] = useState<Record<string, string>>({});
   const [savedServant, setSavedServant] = useState<string | null>(null);
@@ -92,6 +93,16 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
   const [addError, setAddError] = useState('');
   const [addingServant, setAddingServant] = useState(false);
 
+  const activeTotalCount = useMemo(
+    () => records.filter((r) => !isArchivedRecord(r)).length,
+    [records]
+  );
+
+  const weeklyActiveCount = useMemo(
+    () => records.filter((r) => !isArchivedRecord(r) && r.is_latest_batch).length,
+    [records]
+  );
+
   const servantSummaries = useMemo(() => {
     const map = new Map<string, YouthRecord[]>();
 
@@ -105,6 +116,7 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
 
     records.forEach((rec) => {
       if (isArchivedRecord(rec)) return;
+      if (scopeMode === 'weekly' && !rec.is_latest_batch) return;
       const name = rec.servant_name?.trim() || 'غير معين';
       const arr = map.get(name) || [];
       arr.push(rec);
@@ -151,7 +163,7 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
         };
       })
       .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'ar'));
-  }, [records, settings.servant_pins]);
+  }, [records, settings.servant_pins, scopeMode]);
 
   const filtered = servantSummaries.filter((s) =>
     s.name.toLowerCase().includes(search.trim().toLowerCase())
@@ -267,6 +279,55 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
             <span>إضافة خادم جديد</span>
           </button>
         </div>
+      </div>
+
+      {/* Scope Toggle: All Youth vs Active Weekly Batch (for viewing & WhatsApp sending) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white border border-slate-200/90 px-3 py-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setScopeMode('all')}
+            className={`min-h-[34px] px-3 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
+              scopeMode === 'all'
+                ? 'bg-blue-900 text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
+            }`}
+          >
+            <span>كل الشباب</span>
+            <span
+              className={`font-code text-[10.5px] px-1.5 py-0.5 rounded-md tabular-nums ${
+                scopeMode === 'all' ? 'bg-white/20 text-white' : 'bg-white text-slate-700'
+              }`}
+            >
+              {activeTotalCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setScopeMode('weekly')}
+            className={`min-h-[34px] px-3 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
+              scopeMode === 'weekly'
+                ? 'bg-amber-600 text-white'
+                : 'bg-amber-50 text-amber-900 border border-amber-200/80 hover:bg-amber-100/70'
+            }`}
+          >
+            <span>الأسبوع الجديد فقط</span>
+            <span
+              className={`font-code text-[10.5px] px-1.5 py-0.5 rounded-md tabular-nums ${
+                scopeMode === 'weekly' ? 'bg-white/20 text-white' : 'bg-white text-amber-800'
+              }`}
+            >
+              {weeklyActiveCount}
+            </span>
+          </button>
+        </div>
+
+        <p className="text-[11px] text-slate-500">
+          {scopeMode === 'weekly'
+            ? 'يعرض ويرسل عبر واتساب أسماء الأسبوع الجديد فقط لكل خادم'
+            : 'يعرض إجمالي الشباب النشطين المسندين لكل خادم'}
+        </p>
       </div>
 
       {/* Inline Add Servant Form */}

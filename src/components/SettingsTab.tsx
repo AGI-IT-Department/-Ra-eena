@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Archive,
   ArchiveRestore,
+  CalendarDays,
   Check,
   ChevronDown,
   Download,
@@ -9,14 +10,15 @@ import {
   KeyRound,
   Pencil,
   RotateCcw,
+  Send,
   ShieldCheck,
   Trash2,
   UserPlus,
   X,
 } from 'lucide-react';
 import type { AppSettings, YouthRecord } from '../types/visitation';
-import { isArchivedRecord, normalizeDigits } from '../utils/helpers';
-import { exportArchivedYouthExcel } from '../utils/excel';
+import { isArchivedRecord, isContactedWithinDays, normalizeDigits } from '../utils/helpers';
+import { exportArchivedYouthExcel, exportVisitationExcel } from '../utils/excel';
 import { ImportExportTab } from './ImportExportTab';
 
 function normalizeArabicKey(val: string): string {
@@ -40,10 +42,13 @@ interface SettingsTabProps {
     nextAccounts: Record<string, string>,
     options?: { renamedFromTo?: { oldName: string; newName: string }; toastMessage?: string }
   ) => Promise<void>;
+  onPublishWeeklyBatch: (youthCodes: string[], weekLabel: string) => Promise<void>;
+  onToggleServantWeeklyOnly: (weeklyOnly: boolean) => Promise<void>;
   onApplyImport: (
     mergedAll: YouthRecord[],
     upsertedRows: YouthRecord[],
-    markAsLatest: boolean
+    markAsLatest: boolean,
+    weekLabel?: string
   ) => Promise<void>;
   onRestoreArchived?: (record: YouthRecord) => Promise<void>;
   onToast: (message: string) => void;
@@ -112,6 +117,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   allServants,
   busyArchiveCode = null,
   onUpdateAdminAccounts,
+  onPublishWeeklyBatch,
+  onToggleServantWeeklyOnly,
   onApplyImport,
   onRestoreArchived,
   onToast,
@@ -130,11 +137,73 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [savingAdmins, setSavingAdmins] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
+  // Weekly batch builder state (filter by consecutive absence count)
+  const [weeklyLabelDraft, setWeeklyLabelDraft] = useState(
+    () => `دفعة ${new Date().toISOString().slice(0, 10)}`
+  );
+  const [minAbsent, setMinAbsent] = useState<string>('2');
+  const [maxAbsent, setMaxAbsent] = useState<string>('');
+  const [excludeContacted7d, setExcludeContacted7d] = useState(false);
+  const [excludeCurrentBatch, setExcludeCurrentBatch] = useState(false);
+  const [onlyNoFollowUp, setOnlyNoFollowUp] = useState(false);
+  const [publishingWeekly, setPublishingWeekly] = useState(false);
+  const [togglingWeeklyMode, setTogglingWeeklyMode] = useState(false);
+
   // All cards collapsed by default
   const [openCards, setOpenCards] = useState<Record<string, boolean>>({});
 
   const toggleCard = (key: string) => {
     setOpenCards((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const activeRecords = useMemo(
+    () => allRecords.filter((r) => !isArchivedRecord(r)),
+    [allRecords]
+  );
+
+  const currentWeeklyRecords = useMemo(
+    () => activeRecords.filter((r) => r.is_latest_batch),
+    [activeRecords]
+  );
+
+  const matchedWeeklyRecords = useMemo(() => {
+    const minVal = minAbsent.trim() === '' ? 0 : Math.max(0, parseInt(normalizeDigits(minAbsent), 10) || 0);
+    const maxVal = maxAbsent.trim() === '' ? null : Math.max(0, parseInt(normalizeDigits(maxAbsent), 10) || 0);
+
+    return activeRecords
+      .filter((rec) => {
+        const absent = Number(rec.consecutive_absent) || 0;
+        if (absent < minVal) return false;
+        if (maxVal !== null && absent > maxVal) return false;
+        if (onlyNoFollowUp && (rec.call_history || []).length > 0) return false;
+        if (excludeContacted7d && isContactedWithinDays(rec, 7)) return false;
+        if (excludeCurrentBatch && rec.is_latest_batch) return false;
+        return true;
+      })
+      .sort((a, b) => b.consecutive_absent - a.consecutive_absent);
+  }, [activeRecords, minAbsent, maxAbsent, onlyNoFollowUp, excludeContacted7d, excludeCurrentBatch]);
+
+  const matchedWeeklyServantsCount = useMemo(() => {
+    const set = new Set<string>();
+    matchedWeeklyRecords.forEach((r) => {
+      const s = r.servant_name?.trim();
+      if (s) set.add(s);
+    });
+    return set.size;
+  }, [matchedWeeklyRecords]);
+
+  const handlePublishWeekly = async () => {
+    if (matchedWeeklyRecords.length === 0) return;
+    setPublishingWeekly(true);
+    try {
+      const label = weeklyLabelDraft.trim() || `دفعة ${new Date().toISOString().slice(0, 10)}`;
+      await onPublishWeeklyBatch(
+        matchedWeeklyRecords.map((r) => r.youth_code),
+        label
+      );
+    } finally {
+      setPublishingWeekly(false);
+    }
   };
 
   const adminEntries = useMemo(() => {
@@ -277,10 +346,232 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       </div>
 
       <div className="space-y-2.5">
+        {/* 0. Weekly Batch Control for Servants (Collapsed by default) */}
+        <SettingsAccordion
+          title="دفعة الأسبوع الجديد للخدام (حسب الغياب)"
+          subtitle="تحديد الأسماء الجديدة التي تظهر للخدام هذا الأسبوع فقط مع بقاء كل الشباب عند الأدمن"
+          icon={<CalendarDays className="w-4 h-4 sm:w-5 sm:h-5" />}
+          badge={
+            <span className="font-code text-[11px] font-extrabold text-amber-800 bg-amber-50 border border-amber-200/80 px-2 py-0.5 rounded-lg whitespace-nowrap">
+              {currentWeeklyRecords.length} للخدام
+            </span>
+          }
+          isOpen={Boolean(openCards.weekly)}
+          onToggle={() => toggleCard('weekly')}
+        >
+          <div className="space-y-3.5">
+            {/* Live Servant Visibility Mode Toggle */}
+            <div className="rounded-xl bg-blue-950/[0.03] border border-blue-900/15 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-extrabold text-blue-950">
+                  {settings.servant_weekly_only
+                    ? 'وضع الأسبوع الجديد مفعّل للخدام'
+                    : 'الخدام يرون كل الشباب المسندين لهم'}
+                </p>
+                <p className="text-[11px] text-slate-600 mt-0.5 tabular-nums">
+                  {settings.active_week_label ? `الأسبوع الحالي: ${settings.active_week_label} · ` : ''}
+                  يظهر للخدام الآن{' '}
+                  <strong className="text-blue-900">
+                    {settings.servant_weekly_only ? currentWeeklyRecords.length : activeRecords.length}
+                  </strong>{' '}
+                  من أصل <strong className="text-slate-900">{activeRecords.length}</strong> شاب نشط في لوحة الأدمن
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={togglingWeeklyMode}
+                onClick={async () => {
+                  setTogglingWeeklyMode(true);
+                  try {
+                    await onToggleServantWeeklyOnly(!settings.servant_weekly_only);
+                  } finally {
+                    setTogglingWeeklyMode(false);
+                  }
+                }}
+                className={`min-h-[36px] px-3.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  settings.servant_weekly_only
+                    ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                    : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {settings.servant_weekly_only
+                  ? 'مفعّل: الأسبوع الجديد فقط'
+                  : 'تفعيل وضع الأسبوع الجديد فقط'}
+              </button>
+            </div>
+
+            {/* Build Weekly Batch by Absence Count */}
+            <div className="rounded-xl bg-slate-50/90 border border-slate-200/80 p-3.5 space-y-3">
+              <div>
+                <p className="text-xs font-extrabold text-slate-900">
+                  تجهيز دفعة الأسبوع الجديد حسب عدد أسابيع الانقطاع
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  اختر نطاق الغياب لإظهار أسماء جديدة فقط للخدام أو تصديرها في ملف Excel
+                </p>
+              </div>
+
+              {/* Week Label */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-1.5">
+                <label
+                  htmlFor="weekly-batch-label"
+                  className="text-[11px] font-bold text-slate-700 whitespace-nowrap sm:w-28 shrink-0"
+                >
+                  اسم الأسبوع:
+                </label>
+                <input
+                  id="weekly-batch-label"
+                  type="text"
+                  value={weeklyLabelDraft}
+                  onChange={(e) => setWeeklyLabelDraft(e.target.value)}
+                  placeholder="مثال: الأسبوع الثاني — 14 ديسمبر"
+                  className="flex-1 min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none"
+                />
+              </div>
+
+              {/* Quick Absence Count Presets */}
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-bold text-slate-600">
+                  عدد مرات الغياب المتتالي (أسابيع الانقطاع):
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: 'غياب 2–3 أسابيع', min: '2', max: '3' },
+                    { label: 'غياب 4+ أسابيع', min: '4', max: '' },
+                    { label: 'غياب 2+ أسابيع', min: '2', max: '' },
+                    { label: 'غياب 1+ أسبوع', min: '1', max: '' },
+                    { label: 'كل الشباب النشطين', min: '0', max: '' },
+                  ].map((preset) => {
+                    const active = minAbsent === preset.min && maxAbsent === preset.max;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          setMinAbsent(preset.min);
+                          setMaxAbsent(preset.max);
+                        }}
+                        className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
+                          active
+                            ? 'border-blue-900 bg-blue-900 text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Custom Min / Max Absence Range */}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5">
+                  <span className="text-[11px] font-bold text-slate-600 whitespace-nowrap">من (أسابيع)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={52}
+                    dir="ltr"
+                    value={minAbsent}
+                    onChange={(e) => setMinAbsent(e.target.value)}
+                    className="w-14 text-center font-code text-xs font-extrabold text-slate-900 focus:outline-none"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5">
+                  <span className="text-[11px] font-bold text-slate-600 whitespace-nowrap">إلى (اختياري)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={52}
+                    dir="ltr"
+                    placeholder="∞"
+                    value={maxAbsent}
+                    onChange={(e) => setMaxAbsent(e.target.value)}
+                    className="w-14 text-center font-code text-xs font-extrabold text-slate-900 focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              {/* Smart Freshness Checkboxes */}
+              <div className="space-y-1.5 pt-0.5">
+                <label className="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={onlyNoFollowUp}
+                    onChange={(e) => setOnlyNoFollowUp(e.target.checked)}
+                    className="w-4 h-4 rounded accent-amber-600 shrink-0"
+                  />
+                  <span>بدون متابعة فقط (الأسماء الجديدة التي لم يُسجَّل لها تواصل بعد)</span>
+                </label>
+                <label className="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={excludeCurrentBatch}
+                    onChange={(e) => setExcludeCurrentBatch(e.target.checked)}
+                    className="w-4 h-4 rounded accent-blue-900 shrink-0"
+                  />
+                  <span>أسماء جديدة فقط (استبعاد شباب دفعة الأسبوع الحالي)</span>
+                </label>
+                <label className="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={excludeContacted7d}
+                    onChange={(e) => setExcludeContacted7d(e.target.checked)}
+                    className="w-4 h-4 rounded accent-blue-900 shrink-0"
+                  />
+                  <span>استبعاد من تم التواصل معهم خلال آخر 7 أيام</span>
+                </label>
+              </div>
+
+              {/* Preview & Actions */}
+              <div className="rounded-xl bg-white border border-slate-200/90 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="text-xs">
+                  <p className="font-extrabold text-slate-900 tabular-nums">
+                    المطابق للدفعة الجديدة:{' '}
+                    <span className="text-blue-900 font-code text-sm">{matchedWeeklyRecords.length}</span> شاب
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                    موزّعون على {matchedWeeklyServantsCount} خادم — باقي الشباب يبقون في صفحة الأدمن كالمعتاد
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={matchedWeeklyRecords.length === 0}
+                    onClick={() => {
+                      const label = weeklyLabelDraft.trim() || 'الأسبوع_الجديد';
+                      const stamped = matchedWeeklyRecords.map((r) => ({ ...r, week_label: label }));
+                      exportVisitationExcel(stamped, `راعينا_${label.replace(/\s+/g, '_')}`);
+                      onToast(
+                        `تم تصدير دفعة الأسبوع الجديد (${matchedWeeklyRecords.length} شاب) إلى ملف Excel.`
+                      );
+                    }}
+                    className="min-h-[38px] px-3 rounded-xl border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 disabled:opacity-45 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                    <span>تصدير Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={publishingWeekly || matchedWeeklyRecords.length === 0}
+                    onClick={() => void handlePublishWeekly()}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-blue-900 text-white hover:bg-blue-800 disabled:opacity-45 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5 shrink-0" />
+                    <span>{publishingWeekly ? 'جاري التفعيل...' : 'اعتماد وإظهار للخدام'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </SettingsAccordion>
+
         {/* 1. Smart Excel Import & Export Card (Collapsed by default) */}
         <SettingsAccordion
           title="الاستيراد الذكي والتصدير (Excel)"
-          subtitle="إضافة شباب جدد مع حماية المكرر أو تصدير بيانات البرنامج"
+          subtitle="رفع ملف إكسل أسبوعي جديد للخدام مع حماية المكرر، أو تصدير بيانات البرنامج"
           icon={<FileSpreadsheet className="w-4 h-4 sm:w-5 sm:h-5" />}
           badge={
             <span className="font-code text-[11px] font-extrabold text-blue-900 bg-blue-50 border border-blue-200/80 px-2 py-0.5 rounded-lg whitespace-nowrap">
@@ -296,6 +587,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             allServants={allServants}
             settings={settings}
             onApplyImport={onApplyImport}
+            onToggleServantWeeklyOnly={onToggleServantWeeklyOnly}
             onToast={onToast}
           />
         </SettingsAccordion>
