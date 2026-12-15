@@ -48,7 +48,8 @@ interface SettingsTabProps {
     mergedAll: YouthRecord[],
     upsertedRows: YouthRecord[],
     markAsLatest: boolean,
-    weekLabel?: string
+    weekLabel?: string,
+    newAliases?: Record<string, string>
   ) => Promise<void>;
   onRestoreArchived?: (record: YouthRecord) => Promise<void>;
   onToast: (message: string) => void;

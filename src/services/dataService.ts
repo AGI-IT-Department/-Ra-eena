@@ -25,6 +25,7 @@ const TEMPLATES_SETTINGS_KEY = '__whatsapp_templates__';
 const PHONES_SETTINGS_KEY = '__servant_phones__';
 const ADMINS_SETTINGS_KEY = '__admin_accounts__';
 const WEEKLY_CONFIG_SETTINGS_KEY = '__weekly_batch_config__';
+const SERVANT_ALIASES_SETTINGS_KEY = '__servant_aliases__';
 const DEFAULT_ADMIN_NAME = 'أمين الخدمة';
 
 interface EmbeddedYouthMeta {
@@ -83,6 +84,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   admin_accounts: { [DEFAULT_ADMIN_NAME]: '1234' },
   servant_pins: {},
   servant_phones: {},
+  servant_aliases: {},
   whatsapp_templates: DEFAULT_WHATSAPP_TEMPLATES,
   servant_weekly_only: true,
   active_week_label: '',
@@ -241,6 +243,7 @@ function unpackSettings(raw: {
   admin_accounts?: unknown;
   servant_pins?: unknown;
   servant_phones?: unknown;
+  servant_aliases?: unknown;
   whatsapp_templates?: unknown;
   servant_weekly_only?: unknown;
   active_week_label?: unknown;
@@ -256,9 +259,21 @@ function unpackSettings(raw: {
   const cleanPins: Record<string, string> = {};
   const cleanPhones: Record<string, string> = {};
   const cleanAdmins: Record<string, string> = {};
+  const cleanAliases: Record<string, string> = {};
   let templates: CustomWhatsAppTemplate[] = DEFAULT_WHATSAPP_TEMPLATES;
   let servantWeeklyOnly = true;
   let activeWeekLabel = '';
+
+  const mergeAliasesObject = (source: unknown) => {
+    if (!source || typeof source !== 'object') return;
+    Object.entries(source as Record<string, unknown>).forEach(([oldName, targetVal]) => {
+      const cleanOld = oldName.trim();
+      const cleanTarget = typeof targetVal === 'string' ? targetVal.trim() : String(targetVal ?? '').trim();
+      if (cleanOld && cleanTarget && cleanOld !== cleanTarget) {
+        cleanAliases[cleanOld] = cleanTarget;
+      }
+    });
+  };
 
   const mergeWeeklyConfig = (source: unknown) => {
     if (!source || typeof source !== 'object') return;
@@ -337,6 +352,16 @@ function unpackSettings(raw: {
           // Ignore invalid JSON
         }
       }
+    } else if (key === SERVANT_ALIASES_SETTINGS_KEY) {
+      if (val && typeof val === 'object') {
+        mergeAliasesObject(val);
+      } else if (typeof val === 'string') {
+        try {
+          mergeAliasesObject(JSON.parse(val));
+        } catch {
+          // Ignore invalid JSON
+        }
+      }
     } else if (typeof val === 'string') {
       cleanPins[key] = val;
     }
@@ -348,6 +373,10 @@ function unpackSettings(raw: {
 
   if (raw.admin_accounts && typeof raw.admin_accounts === 'object') {
     mergeAdminsObject(raw.admin_accounts);
+  }
+
+  if (raw.servant_aliases && typeof raw.servant_aliases === 'object') {
+    mergeAliasesObject(raw.servant_aliases);
   }
 
   if (typeof raw.servant_weekly_only === 'boolean') {
@@ -383,6 +412,7 @@ function unpackSettings(raw: {
     admin_accounts: cleanAdmins,
     servant_pins: cleanPins,
     servant_phones: cleanPhones,
+    servant_aliases: cleanAliases,
     whatsapp_templates: templates,
     servant_weekly_only: servantWeeklyOnly,
     active_week_label: activeWeekLabel,
@@ -614,6 +644,15 @@ export const dataService = {
       cleanAdmins[DEFAULT_ADMIN_NAME] = settings.admin_pin || '1234';
     }
 
+    const cleanAliases: Record<string, string> = {};
+    Object.entries(settings.servant_aliases || {}).forEach(([oldName, targetName]) => {
+      const cleanOld = oldName.trim();
+      const cleanTarget = String(targetName ?? '').trim();
+      if (cleanOld && cleanTarget && cleanOld !== cleanTarget) {
+        cleanAliases[cleanOld] = cleanTarget;
+      }
+    });
+
     const cleanServantPins: Record<string, string> = {};
     Object.entries(settings.servant_pins || {}).forEach(([key, val]) => {
       if (
@@ -621,6 +660,7 @@ export const dataService = {
         key !== PHONES_SETTINGS_KEY &&
         key !== ADMINS_SETTINGS_KEY &&
         key !== WEEKLY_CONFIG_SETTINGS_KEY &&
+        key !== SERVANT_ALIASES_SETTINGS_KEY &&
         typeof val === 'string'
       ) {
         cleanServantPins[key] = val;
@@ -634,6 +674,7 @@ export const dataService = {
       admin_accounts: cleanAdmins,
       servant_pins: cleanServantPins,
       servant_phones: cleanPhones,
+      servant_aliases: cleanAliases,
       whatsapp_templates:
         settings.whatsapp_templates && settings.whatsapp_templates.length > 0
           ? settings.whatsapp_templates
@@ -652,6 +693,7 @@ export const dataService = {
           [TEMPLATES_SETTINGS_KEY]: cleanSettings.whatsapp_templates,
           [PHONES_SETTINGS_KEY]: cleanSettings.servant_phones,
           [ADMINS_SETTINGS_KEY]: cleanSettings.admin_accounts,
+          [SERVANT_ALIASES_SETTINGS_KEY]: cleanSettings.servant_aliases,
           [WEEKLY_CONFIG_SETTINGS_KEY]: {
             servant_weekly_only: cleanSettings.servant_weekly_only,
             active_week_label: cleanSettings.active_week_label,

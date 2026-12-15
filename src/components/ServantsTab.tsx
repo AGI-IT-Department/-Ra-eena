@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowLeftRight,
   Check,
   ChevronDown,
+  GitMerge,
   History,
   KeyRound,
   MessageCircle,
@@ -25,6 +27,7 @@ import {
   normalizeDigits,
   normalizeUAEPhone,
 } from '../utils/helpers';
+import { findLikelyDuplicateServantPairs } from '../utils/servantMatcher';
 
 interface ServantsTabProps {
   records: YouthRecord[];
@@ -34,6 +37,7 @@ interface ServantsTabProps {
   onUpdateServantPhone: (servantName: string, newPhone: string) => Promise<void>;
   onAddServant: (servantName: string, pin: string, phone?: string) => Promise<void>;
   onRemoveServant: (servantName: string) => Promise<void>;
+  onMergeServants?: (fromServant: string, toServant: string) => Promise<void>;
   onTransferServantYouth: (
     fromServant: string,
     toServant: string,
@@ -51,12 +55,15 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
   onUpdateServantPhone,
   onAddServant,
   onRemoveServant,
+  onMergeServants,
   onTransferServantYouth,
   onOpenAddYouthForServant,
   onSelectServantFilter,
 }) => {
   const [search, setSearch] = useState('');
   const [scopeMode, setScopeMode] = useState<'all' | 'weekly'>('all');
+  const [dismissedPairs, setDismissedPairs] = useState<Record<string, boolean>>({});
+  const [mergingPairId, setMergingPairId] = useState<string | null>(null);
   const [expandedServants, setExpandedServants] = useState<Record<string, boolean>>({});
   const [editingPins, setEditingPins] = useState<Record<string, string>>({});
   const [savedServant, setSavedServant] = useState<string | null>(null);
@@ -164,6 +171,35 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
       })
       .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'ar'));
   }, [records, settings.servant_pins, scopeMode]);
+
+  const duplicateSuggestions = useMemo(() => {
+    const map = new Map<string, { total: number; visitedCount: number }>();
+    Object.keys(settings.servant_pins || {}).forEach((name) => {
+      const clean = name.trim();
+      if (clean && !map.has(clean)) map.set(clean, { total: 0, visitedCount: 0 });
+    });
+    records.forEach((rec) => {
+      if (isArchivedRecord(rec)) return;
+      const name = rec.servant_name?.trim();
+      if (!name || name === 'غير معين') return;
+      const entry = map.get(name) || { total: 0, visitedCount: 0 };
+      entry.total += 1;
+      if ((rec.call_history || []).length > 0) entry.visitedCount += 1;
+      map.set(name, entry);
+    });
+
+    const liteList = Array.from(map.entries()).map(([name, stat]) => ({
+      name,
+      total: stat.total,
+      visitedCount: stat.visitedCount,
+      hasPhone: Boolean(settings.servant_phones?.[name]?.trim()),
+      hasCustomPin: Boolean(
+        settings.servant_pins?.[name] && settings.servant_pins[name] !== '0000'
+      ),
+    }));
+
+    return findLikelyDuplicateServantPairs(liteList).filter((p) => !dismissedPairs[p.id]);
+  }, [records, settings.servant_pins, settings.servant_phones, dismissedPairs]);
 
   const filtered = servantSummaries.filter((s) =>
     s.name.toLowerCase().includes(search.trim().toLowerCase())
@@ -329,6 +365,81 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
             : 'يعرض إجمالي الشباب النشطين المسندين لكل خادم'}
         </p>
       </div>
+
+      {/* Smart Duplicate Servant Merge Suggestions (e.g., راني -> راني ميلاد, فيكتور -> فيكتور مجدي) */}
+      {onMergeServants && duplicateSuggestions.length > 0 && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-3.5 space-y-2.5">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+              <GitMerge className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-extrabold text-slate-900">
+                تم اكتشاف أسماء خدام متشابهة ({duplicateSuggestions.length})
+              </p>
+              <p className="text-[11px] text-slate-600 leading-snug">
+                يمكنك دمج الاسم القديم (من الإكسل) داخل حساب الخادم الحالي وحفظ الربط تلقائياً للمرات القادمة
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {duplicateSuggestions.map((pair) => {
+              const isMerging = mergingPairId === pair.id;
+              return (
+                <div
+                  key={pair.id}
+                  className="rounded-xl bg-white border border-amber-200/90 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm font-extrabold text-slate-900">
+                      <span className="text-rose-800">{pair.sourceName}</span>
+                      <span className="font-code text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md tabular-nums">
+                        {pair.sourceCount}
+                      </span>
+                      <ArrowLeft className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                      <span className="text-emerald-800">{pair.targetName}</span>
+                      <span className="font-code text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200/70 px-1.5 py-0.5 rounded-md tabular-nums">
+                        {pair.targetCount}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500">{pair.reason}</p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isMerging}
+                      onClick={async () => {
+                        setMergingPairId(pair.id);
+                        try {
+                          await onMergeServants(pair.sourceName, pair.targetName);
+                        } finally {
+                          setMergingPairId(null);
+                        }
+                      }}
+                      className="min-h-[34px] px-3 rounded-xl bg-blue-900 text-white text-xs font-bold hover:bg-blue-800 disabled:opacity-50 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      <GitMerge className="w-3.5 h-3.5 shrink-0" />
+                      <span>{isMerging ? 'جاري الدمج...' : `دمج في «${pair.targetName}»`}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isMerging}
+                      onClick={() =>
+                        setDismissedPairs((prev) => ({ ...prev, [pair.id]: true }))
+                      }
+                      className="min-h-[34px] px-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 text-[11px] font-bold whitespace-nowrap cursor-pointer"
+                    >
+                      شخصان مختلفان
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Inline Add Servant Form */}
       {showAddForm && (

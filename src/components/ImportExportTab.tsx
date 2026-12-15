@@ -1,12 +1,17 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   CalendarDays,
+  Check,
   CheckCircle2,
   Download,
   FileSpreadsheet,
   ShieldCheck,
   Upload,
+  UserCheck,
+  UserPlus,
+  X,
 } from 'lucide-react';
 import type { AppSettings, ImportSummary, YouthRecord } from '../types/visitation';
 import { isArchivedRecord } from '../utils/helpers';
@@ -16,7 +21,22 @@ import {
   exportVisitationExcel,
   mergeRollingImport,
   parseVisitationExcel,
+  type ParsedExcelRow,
 } from '../utils/excel';
+import {
+  analyzeImportedServants,
+  type AutoMappedServantItem,
+  type ServantReviewItem,
+} from '../utils/servantMatcher';
+
+interface PendingImportReview {
+  fileName: string;
+  rows: ParsedExcelRow[];
+  skipped: number;
+  autoResolvedMap: Record<string, string>;
+  autoMappedList: AutoMappedServantItem[];
+  needsReview: ServantReviewItem[];
+}
 
 interface ImportExportTabProps {
   allRecords: YouthRecord[];
@@ -27,7 +47,8 @@ interface ImportExportTabProps {
     mergedAll: YouthRecord[],
     upsertedRows: YouthRecord[],
     markAsLatest: boolean,
-    weekLabel?: string
+    weekLabel?: string,
+    newAliases?: Record<string, string>
   ) => Promise<void>;
   onToggleServantWeeklyOnly?: (weeklyOnly: boolean) => Promise<void>;
   onToast: (message: string) => void;
@@ -50,6 +71,12 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
   const [togglingVisibility, setTogglingVisibility] = useState(false);
   const [error, setError] = useState('');
   const [summary, setSummary] = useState<ImportSummary | null>(null);
+  const [appliedMappingsNote, setAppliedMappingsNote] = useState<
+    Array<{ from: string; to: string }>
+  >([]);
+  const [pendingReview, setPendingReview] = useState<PendingImportReview | null>(null);
+  const [reviewSelections, setReviewSelections] = useState<Record<string, string>>({});
+  const [rememberMappings, setRememberMappings] = useState(true);
   const [dragOver, setDragOver] = useState(false);
 
   const activeRecordsCount = useMemo(
@@ -72,8 +99,72 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
     }
   };
 
+  const commitImportRows = async (
+    rows: ParsedExcelRow[],
+    fileName: string,
+    skipped: number,
+    servantMap: Record<string, string>,
+    aliasesToSave: Record<string, string>
+  ) => {
+    const mappedRows: ParsedExcelRow[] = rows.map((row) => {
+      const cleanName = row.servant_name?.trim();
+      const target = cleanName ? servantMap[cleanName] : undefined;
+      return target ? { ...row, servant_name: target } : row;
+    });
+
+    const result = mergeRollingImport(allRecords, mappedRows, {
+      markAsLatest,
+      fileName,
+      skipped,
+      weekLabelOverride,
+      includeExistingInBatch,
+    });
+
+    const hasAliasesToSave = Object.keys(aliasesToSave).length > 0;
+    if (result.upsertedRows.length > 0 || hasAliasesToSave) {
+      await onApplyImport(
+        result.mergedAll,
+        result.upsertedRows,
+        markAsLatest,
+        markAsLatest ? result.resolvedWeekLabel : undefined,
+        hasAliasesToSave ? aliasesToSave : undefined
+      );
+    }
+
+    setSummary(result.summary);
+    setAppliedMappingsNote(
+      Object.entries(servantMap)
+        .filter(([from, to]) => from !== to)
+        .map(([from, to]) => ({ from, to }))
+    );
+
+    const dupCount = result.summary.duplicates.length;
+    const batchTotal = result.summary.added + result.summary.updated;
+    if (batchTotal > 0) {
+      const parts: string[] = [];
+      if (result.summary.added > 0) parts.push(`إضافة ${result.summary.added} شاب جديد`);
+      if (result.summary.updated > 0) {
+        parts.push(`إدراج ${result.summary.updated} شاب مسجل مسبقاً في الأسبوع الجديد`);
+      }
+      if (dupCount > 0) parts.push(`تجاهل ${dupCount} مكرر`);
+      onToast(
+        markAsLatest
+          ? `تم اعتماد الأسبوع الجديد للخدام (${parts.join(' · ')}) مع بقاء كل البيانات في لوحة الأدمن.`
+          : `تم بنجاح: ${parts.join(' · ')}.`
+      );
+      setWeekLabelOverride('');
+    } else if (dupCount > 0) {
+      onToast(
+        `لم تتم إضافة أي شاب جديد — جميع الصفوف (${dupCount}) مسجلة مسبقاً في قاعدة البيانات.`
+      );
+    } else {
+      onToast('لم يتم العثور على سجلات جديدة للإضافة.');
+    }
+  };
+
   const processFile = async (file: File) => {
     setError('');
+    setPendingReview(null);
     setImporting(true);
     try {
       const { rows, skipped } = await parseVisitationExcel(file);
@@ -81,50 +172,67 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
         throw new Error('لم يتم العثور على صفوف صالحة تحتوي على عمود "كود الشاب".');
       }
 
-      const result = mergeRollingImport(allRecords, rows, {
-        markAsLatest,
-        fileName: file.name,
-        skipped,
-        weekLabelOverride,
-        includeExistingInBatch,
-      });
+      const analysis = analyzeImportedServants(rows, allServants, settings.servant_aliases || {});
 
-      if (result.upsertedRows.length > 0) {
-        await onApplyImport(
-          result.mergedAll,
-          result.upsertedRows,
-          markAsLatest,
-          markAsLatest ? result.resolvedWeekLabel : undefined
-        );
+      // Pause and ask Admin to confirm similar or unmatched servant names before saving
+      if (analysis.needsReview.length > 0) {
+        const initialSelections: Record<string, string> = {};
+        analysis.needsReview.forEach((item) => {
+          initialSelections[item.excelName] = item.defaultSelection;
+        });
+        setReviewSelections(initialSelections);
+        setRememberMappings(true);
+        setPendingReview({
+          fileName: file.name,
+          rows,
+          skipped,
+          autoResolvedMap: analysis.autoResolvedMap,
+          autoMappedList: analysis.autoMappedList,
+          needsReview: analysis.needsReview,
+        });
+        return;
       }
 
-      setSummary(result.summary);
-
-      const dupCount = result.summary.duplicates.length;
-      const batchTotal = result.summary.added + result.summary.updated;
-      if (batchTotal > 0) {
-        const parts: string[] = [];
-        if (result.summary.added > 0) parts.push(`إضافة ${result.summary.added} شاب جديد`);
-        if (result.summary.updated > 0) parts.push(`إدراج ${result.summary.updated} شاب مسجل مسبقاً في الأسبوع الجديد`);
-        if (dupCount > 0) parts.push(`تجاهل ${dupCount} مكرر`);
-        onToast(
-          markAsLatest
-            ? `تم اعتماد الأسبوع الجديد للخدام (${parts.join(' · ')}) مع بقاء كل البيانات في لوحة الأدمن.`
-            : `تم بنجاح: ${parts.join(' · ')}.`
-        );
-        setWeekLabelOverride('');
-      } else if (dupCount > 0) {
-        onToast(
-          `لم تتم إضافة أي شاب جديد — جميع الصفوف (${dupCount}) مسجلة مسبقاً في قاعدة البيانات.`
-        );
-      } else {
-        onToast('لم يتم العثور على سجلات جديدة للإضافة.');
-      }
+      await commitImportRows(rows, file.name, skipped, analysis.autoResolvedMap, {});
     } catch (err) {
       setError(err instanceof Error ? err.message : 'حدث خطأ أثناء قراءة ملف الإكسل.');
     } finally {
       setImporting(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleConfirmServantReview = async () => {
+    if (!pendingReview) return;
+    setError('');
+    setImporting(true);
+    try {
+      const finalMap: Record<string, string> = { ...pendingReview.autoResolvedMap };
+      const aliasesToSave: Record<string, string> = {};
+
+      pendingReview.needsReview.forEach((item) => {
+        const chosen = reviewSelections[item.excelName] || '__new__';
+        if (chosen && chosen !== '__new__' && chosen !== item.excelName) {
+          finalMap[item.excelName] = chosen;
+          if (rememberMappings) {
+            aliasesToSave[item.excelName] = chosen;
+          }
+        }
+      });
+
+      const currentPending = pendingReview;
+      setPendingReview(null);
+      await commitImportRows(
+        currentPending.rows,
+        currentPending.fileName,
+        currentPending.skipped,
+        finalMap,
+        aliasesToSave
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'حدث خطأ أثناء إتمام الاستيراد.');
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -313,6 +421,207 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
           </div>
         )}
 
+        {/* Interactive Servant Name Matching Confirmation before committing import */}
+        {pendingReview && (
+          <div className="rounded-2xl border-2 border-amber-400 bg-amber-50/75 p-3.5 sm:p-4 space-y-3 shadow-xs">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
+                  <UserCheck className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-extrabold text-slate-900">
+                    مراجعة أسماء الخدام قبل الحفظ ({pendingReview.needsReview.length})
+                  </p>
+                  <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                    بعض أسماء الخدام في ملف «{pendingReview.fileName}» مختلفة عن المسجل حالياً — تأكد هل هو نفس الخادم أم خادم جديد
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingReview(null)}
+                aria-label="إلغاء المراجعة"
+                className="p-1 rounded-lg text-slate-500 hover:bg-amber-100 hover:text-slate-800 shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {pendingReview.autoMappedList.length > 0 && (
+              <div className="rounded-xl bg-emerald-50/80 border border-emerald-200 px-3 py-2 text-[11px] text-emerald-950 space-y-1">
+                <p className="font-bold">
+                  تمت المطابقة التلقائية لـ {pendingReview.autoMappedList.length} اسم خادم محفوظ مسبقاً:
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {pendingReview.autoMappedList.map((m) => (
+                    <span
+                      key={m.excelName}
+                      className="inline-flex items-center gap-1 rounded-md bg-white border border-emerald-200 px-2 py-0.5 font-semibold"
+                    >
+                      <span>{m.excelName}</span>
+                      <ArrowLeft className="w-3 h-3 text-emerald-700 shrink-0" />
+                      <strong className="text-emerald-800">{m.targetName}</strong>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2.5 max-h-[360px] overflow-y-auto pl-0.5">
+              {pendingReview.needsReview.map((item) => {
+                const selected = reviewSelections[item.excelName] ?? item.defaultSelection;
+                const isNew = selected === '__new__';
+                const candidateNames = new Set(item.candidates.map((c) => c.servantName));
+                const isCustomManualPick = !isNew && !candidateNames.has(selected);
+
+                return (
+                  <div
+                    key={item.excelName}
+                    className="rounded-xl bg-white border border-amber-200/90 p-3 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span className="text-[11px] font-semibold text-slate-500">في الإكسل:</span>
+                        <span className="text-xs sm:text-sm font-extrabold text-slate-900">
+                          {item.excelName}
+                        </span>
+                        <span className="font-code text-[10px] font-bold text-blue-900 bg-blue-50 border border-blue-200/70 px-1.5 py-0.5 rounded-md tabular-nums">
+                          {item.rowCount} {item.rowCount === 1 ? 'شاب' : 'شباب'}
+                        </span>
+                      </div>
+
+                      {item.candidates.length > 0 ? (
+                        <span className="text-[10px] font-extrabold text-amber-900 bg-amber-100/90 px-2 py-0.5 rounded-md">
+                          متشابه مع خادم مسجل — هل هو نفسه؟
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
+                          غير مسجل سابقاً
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Quick Match Buttons */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {item.candidates.map((cand) => {
+                        const active = selected === cand.servantName;
+                        return (
+                          <button
+                            key={cand.servantName}
+                            type="button"
+                            onClick={() =>
+                              setReviewSelections((prev) => ({
+                                ...prev,
+                                [item.excelName]: cand.servantName,
+                              }))
+                            }
+                            className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                              active
+                                ? 'border-emerald-700 bg-emerald-700 text-white'
+                                : 'border-emerald-200 bg-emerald-50/70 text-emerald-950 hover:bg-emerald-100/80'
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                            <span>نعم، هو «{cand.servantName}»</span>
+                            <span
+                              className={`text-[10px] font-medium ${
+                                active ? 'text-emerald-100' : 'text-emerald-700'
+                              }`}
+                            >
+                              ({cand.reason})
+                            </span>
+                          </button>
+                        );
+                      })}
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReviewSelections((prev) => ({
+                            ...prev,
+                            [item.excelName]: '__new__',
+                          }))
+                        }
+                        className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          isNew
+                            ? 'border-blue-900 bg-blue-900 text-white'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                        <span>لا، خادم جديد</span>
+                      </button>
+                    </div>
+
+                    {/* Fallback dropdown to pick any other existing servant */}
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
+                        أو اختر خادماً آخر:
+                      </span>
+                      <select
+                        value={isCustomManualPick ? selected : ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val) {
+                            setReviewSelections((prev) => ({
+                              ...prev,
+                              [item.excelName]: val,
+                            }));
+                          }
+                        }}
+                        aria-label={`اختيار خادم بديل لـ ${item.excelName}`}
+                        className={`flex-1 min-w-0 min-h-[32px] rounded-lg border px-2 text-xs font-semibold focus:border-blue-900 focus:outline-none ${
+                          isCustomManualPick
+                            ? 'border-emerald-500 bg-emerald-50/60 text-emerald-950'
+                            : 'border-slate-200 bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        <option value="">— اختر من قائمة الخدام الحاليين —</option>
+                        {allServants.map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <label className="flex items-center gap-2 text-[11px] font-bold text-slate-800 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={rememberMappings}
+                onChange={(e) => setRememberMappings(e.target.checked)}
+                className="w-4 h-4 rounded accent-blue-900 shrink-0"
+              />
+              <span>حفظ هذا الربط تلقائياً للمرات القادمة (لا يسألني عن نفس الاسم مرة أخرى)</span>
+            </label>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={importing}
+                onClick={() => setPendingReview(null)}
+                className="min-h-[38px] px-3.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={importing}
+                onClick={() => void handleConfirmServantReview()}
+                className="min-h-[38px] px-4 rounded-xl bg-blue-900 text-white text-xs font-bold hover:bg-blue-800 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{importing ? 'جاري الحفظ...' : 'تأكيد المطابقة وإتمام الاستيراد'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Import Result & Duplicate Alert Report */}
         {summary && (
           <div className="space-y-2.5">
@@ -368,6 +677,24 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
                 <p className="text-[11px] text-amber-800">
                   تم تجاوز {summary.skipped} صف لعدم وجود قيمة في عمود &laquo;كود الشاب&raquo;.
                 </p>
+              )}
+
+              {appliedMappingsNote.length > 0 && (
+                <div className="rounded-lg bg-white/85 border border-emerald-200/80 px-2.5 py-2 text-[11px] text-emerald-950 space-y-1">
+                  <p className="font-bold">تم ربط أسماء الخدام تلقائياً عند الاستيراد:</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {appliedMappingsNote.map((m) => (
+                      <span
+                        key={`${m.from}-${m.to}`}
+                        className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 font-semibold"
+                      >
+                        <span>{m.from}</span>
+                        <ArrowLeft className="w-3 h-3 text-emerald-700 shrink-0" />
+                        <strong className="text-emerald-900">{m.to}</strong>
+                      </span>
+                    ))}
+                  </div>
+                </div>
               )}
 
               {onToggleServantWeeklyOnly && (

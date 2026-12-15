@@ -64,6 +64,7 @@ export interface AppSettings {
   admin_accounts: Record<string, string>;
   servant_pins: Record<string, string>;
   servant_phones: Record<string, string>;
+  servant_aliases: Record<string, string>;
   whatsapp_templates: CustomWhatsAppTemplate[];
   servant_weekly_only: boolean;
   active_week_label: string;

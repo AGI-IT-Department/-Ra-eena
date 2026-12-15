@@ -110,6 +110,7 @@ export default function App() {
     admin_accounts: { 'أمين الخدمة': '1234' },
     servant_pins: {},
     servant_phones: {},
+    servant_aliases: {},
     whatsapp_templates: DEFAULT_WHATSAPP_TEMPLATES,
     servant_weekly_only: true,
     active_week_label: '',
@@ -635,15 +636,26 @@ export default function App() {
     mergedAll: YouthRecord[],
     upsertedRows: YouthRecord[],
     markAsLatest: boolean,
-    weekLabel?: string
+    weekLabel?: string,
+    newAliases?: Record<string, string>
   ) => {
-    const updatedList = await dataService.applyRollingImport(mergedAll, upsertedRows, markAsLatest);
-    setRecords(updatedList);
-    if (markAsLatest) {
+    if (upsertedRows.length > 0) {
+      const updatedList = await dataService.applyRollingImport(mergedAll, upsertedRows, markAsLatest);
+      setRecords(updatedList);
+    }
+
+    const hasNewAliases = Boolean(newAliases && Object.keys(newAliases).length > 0);
+    if (markAsLatest || hasNewAliases) {
+      const nextAliases: Record<string, string> = {
+        ...(settings.servant_aliases || {}),
+        ...(newAliases || {}),
+      };
       const savedSettings = await dataService.saveSettings({
         ...settings,
-        servant_weekly_only: true,
-        active_week_label: weekLabel?.trim() || settings.active_week_label,
+        servant_aliases: nextAliases,
+        servant_weekly_only: markAsLatest ? true : settings.servant_weekly_only,
+        active_week_label:
+          markAsLatest && weekLabel?.trim() ? weekLabel.trim() : settings.active_week_label,
       });
       setSettings(savedSettings);
     }
@@ -752,10 +764,23 @@ export default function App() {
       delete nextPhones[cleanNewName];
     }
 
+    const nextAliases: Record<string, string> = { ...(settings.servant_aliases || {}) };
+    if (renamed) {
+      // Remember old name -> new name so future Excel imports using the old name map automatically
+      Object.entries(nextAliases).forEach(([aliasKey, aliasTarget]) => {
+        if (aliasTarget.trim() === oldName) {
+          nextAliases[aliasKey] = cleanNewName;
+        }
+      });
+      nextAliases[oldName] = cleanNewName;
+      delete nextAliases[cleanNewName];
+    }
+
     const savedSettings = await dataService.saveSettings({
       ...settings,
       servant_pins: nextPins,
       servant_phones: nextPhones,
+      servant_aliases: nextAliases,
     });
     setSettings(savedSettings);
 
@@ -831,6 +856,55 @@ export default function App() {
       showToast(err instanceof Error ? err.message : 'تعذر إضافة الشاب.');
     } finally {
       setSavingRecord(false);
+    }
+  };
+
+  const handleMergeServants = async (fromServant: string, toServant: string) => {
+    const fromClean = fromServant.trim();
+    const toClean = toServant.trim();
+    if (!fromClean || !toClean || fromClean === toClean) return;
+
+    try {
+      await dataService.renameServant(fromClean, toClean);
+      setRecords((prev) =>
+        prev.map((r) =>
+          r.servant_name.trim() === fromClean ? { ...r, servant_name: toClean } : r
+        )
+      );
+
+      const nextPins = { ...settings.servant_pins };
+      const targetPin = nextPins[toClean] || nextPins[fromClean] || '0000';
+      delete nextPins[fromClean];
+      nextPins[toClean] = targetPin;
+
+      const nextPhones = { ...(settings.servant_phones || {}) };
+      if (!nextPhones[toClean] && nextPhones[fromClean]) {
+        nextPhones[toClean] = nextPhones[fromClean];
+      }
+      delete nextPhones[fromClean];
+
+      const nextAliases: Record<string, string> = { ...(settings.servant_aliases || {}) };
+      Object.entries(nextAliases).forEach(([aliasKey, aliasTarget]) => {
+        if (aliasTarget.trim() === fromClean) {
+          nextAliases[aliasKey] = toClean;
+        }
+      });
+      nextAliases[fromClean] = toClean;
+      delete nextAliases[toClean];
+
+      const savedSettings = await dataService.saveSettings({
+        ...settings,
+        servant_pins: nextPins,
+        servant_phones: nextPhones,
+        servant_aliases: nextAliases,
+      });
+      setSettings(savedSettings);
+
+      showToast(
+        `تم دمج «${fromClean}» داخل «${toClean}» ونقل كل شبابه وحفظ الربط تلقائياً للمرات القادمة.`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر دمج الخادمين.');
     }
   };
 
@@ -1643,6 +1717,7 @@ export default function App() {
               onUpdateServantPhone={handleUpdateServantPhone}
               onAddServant={handleAddServant}
               onRemoveServant={handleRemoveServant}
+              onMergeServants={handleMergeServants}
               onTransferServantYouth={handleTransferServantYouth}
               onOpenAddYouthForServant={(servantName) => {
                 setAddYouthDefaultServant(servantName);
