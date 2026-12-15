@@ -26,6 +26,7 @@ const PHONES_SETTINGS_KEY = '__servant_phones__';
 const ADMINS_SETTINGS_KEY = '__admin_accounts__';
 const WEEKLY_CONFIG_SETTINGS_KEY = '__weekly_batch_config__';
 const SERVANT_ALIASES_SETTINGS_KEY = '__servant_aliases__';
+const DISMISSED_PAIRS_SETTINGS_KEY = '__dismissed_duplicate_pairs__';
 const DEFAULT_ADMIN_NAME = 'أمين الخدمة';
 
 interface EmbeddedYouthMeta {
@@ -85,6 +86,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   servant_pins: {},
   servant_phones: {},
   servant_aliases: {},
+  dismissed_duplicate_pairs: [],
   whatsapp_templates: DEFAULT_WHATSAPP_TEMPLATES,
   servant_weekly_only: true,
   active_week_label: '',
@@ -244,6 +246,7 @@ function unpackSettings(raw: {
   servant_pins?: unknown;
   servant_phones?: unknown;
   servant_aliases?: unknown;
+  dismissed_duplicate_pairs?: unknown;
   whatsapp_templates?: unknown;
   servant_weekly_only?: unknown;
   active_week_label?: unknown;
@@ -260,9 +263,19 @@ function unpackSettings(raw: {
   const cleanPhones: Record<string, string> = {};
   const cleanAdmins: Record<string, string> = {};
   const cleanAliases: Record<string, string> = {};
+  const dismissedPairsSet = new Set<string>();
   let templates: CustomWhatsAppTemplate[] = DEFAULT_WHATSAPP_TEMPLATES;
   let servantWeeklyOnly = true;
   let activeWeekLabel = '';
+
+  const mergeDismissedPairs = (source: unknown) => {
+    if (!Array.isArray(source)) return;
+    source.forEach((item) => {
+      if (typeof item === 'string' && item.trim()) {
+        dismissedPairsSet.add(item.trim());
+      }
+    });
+  };
 
   const mergeAliasesObject = (source: unknown) => {
     if (!source || typeof source !== 'object') return;
@@ -362,6 +375,16 @@ function unpackSettings(raw: {
           // Ignore invalid JSON
         }
       }
+    } else if (key === DISMISSED_PAIRS_SETTINGS_KEY) {
+      if (Array.isArray(val)) {
+        mergeDismissedPairs(val);
+      } else if (typeof val === 'string') {
+        try {
+          mergeDismissedPairs(JSON.parse(val));
+        } catch {
+          // Ignore invalid JSON
+        }
+      }
     } else if (typeof val === 'string') {
       cleanPins[key] = val;
     }
@@ -377,6 +400,10 @@ function unpackSettings(raw: {
 
   if (raw.servant_aliases && typeof raw.servant_aliases === 'object') {
     mergeAliasesObject(raw.servant_aliases);
+  }
+
+  if (Array.isArray(raw.dismissed_duplicate_pairs)) {
+    mergeDismissedPairs(raw.dismissed_duplicate_pairs);
   }
 
   if (typeof raw.servant_weekly_only === 'boolean') {
@@ -413,6 +440,7 @@ function unpackSettings(raw: {
     servant_pins: cleanPins,
     servant_phones: cleanPhones,
     servant_aliases: cleanAliases,
+    dismissed_duplicate_pairs: Array.from(dismissedPairsSet),
     whatsapp_templates: templates,
     servant_weekly_only: servantWeeklyOnly,
     active_week_label: activeWeekLabel,
@@ -653,6 +681,14 @@ export const dataService = {
       }
     });
 
+    const cleanDismissedPairs = Array.from(
+      new Set(
+        (settings.dismissed_duplicate_pairs || [])
+          .map((item) => String(item ?? '').trim())
+          .filter(Boolean)
+      )
+    );
+
     const cleanServantPins: Record<string, string> = {};
     Object.entries(settings.servant_pins || {}).forEach(([key, val]) => {
       if (
@@ -661,6 +697,7 @@ export const dataService = {
         key !== ADMINS_SETTINGS_KEY &&
         key !== WEEKLY_CONFIG_SETTINGS_KEY &&
         key !== SERVANT_ALIASES_SETTINGS_KEY &&
+        key !== DISMISSED_PAIRS_SETTINGS_KEY &&
         typeof val === 'string'
       ) {
         cleanServantPins[key] = val;
@@ -675,6 +712,7 @@ export const dataService = {
       servant_pins: cleanServantPins,
       servant_phones: cleanPhones,
       servant_aliases: cleanAliases,
+      dismissed_duplicate_pairs: cleanDismissedPairs,
       whatsapp_templates:
         settings.whatsapp_templates && settings.whatsapp_templates.length > 0
           ? settings.whatsapp_templates
@@ -694,6 +732,7 @@ export const dataService = {
           [PHONES_SETTINGS_KEY]: cleanSettings.servant_phones,
           [ADMINS_SETTINGS_KEY]: cleanSettings.admin_accounts,
           [SERVANT_ALIASES_SETTINGS_KEY]: cleanSettings.servant_aliases,
+          [DISMISSED_PAIRS_SETTINGS_KEY]: cleanSettings.dismissed_duplicate_pairs,
           [WEEKLY_CONFIG_SETTINGS_KEY]: {
             servant_weekly_only: cleanSettings.servant_weekly_only,
             active_week_label: cleanSettings.active_week_label,

@@ -111,6 +111,7 @@ export default function App() {
     servant_pins: {},
     servant_phones: {},
     servant_aliases: {},
+    dismissed_duplicate_pairs: [],
     whatsapp_templates: DEFAULT_WHATSAPP_TEMPLATES,
     servant_weekly_only: true,
     active_week_label: '',
@@ -908,6 +909,24 @@ export default function App() {
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'تعذر دمج الخادمين.');
     }
+  };
+
+  const handleDismissDuplicatePairs = async (pairIds: string[]) => {
+    const cleanIds = pairIds.map((id) => id.trim()).filter(Boolean);
+    if (cleanIds.length === 0) return;
+    const merged = Array.from(
+      new Set([...(settings.dismissed_duplicate_pairs || []), ...cleanIds])
+    );
+    const savedSettings = await dataService.saveSettings({
+      ...settings,
+      dismissed_duplicate_pairs: merged,
+    });
+    setSettings(savedSettings);
+    showToast(
+      cleanIds.length === 1
+        ? 'تم الحفظ: لن يظهر هذا التنبيه مرة أخرى.'
+        : 'تم الحفظ: تم تأكيد الجميع كأشخاص مختلفين ولن تظهر مرة أخرى.'
+    );
   };
 
   const handleTransferServantYouth = async (
@@ -1736,6 +1755,7 @@ export default function App() {
               onAddServant={handleAddServant}
               onRemoveServant={handleRemoveServant}
               onMergeServants={handleMergeServants}
+              onDismissDuplicatePairs={handleDismissDuplicatePairs}
               onTransferServantYouth={handleTransferServantYouth}
               onOpenAddYouthForServant={(servantName) => {
                 setAddYouthDefaultServant(servantName);

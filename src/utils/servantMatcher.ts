@@ -17,8 +17,16 @@ export function normalizeArabicServantName(name: string): string {
     .toLowerCase();
 }
 
+const TITLE_PREFIXES = new Set(['م.', 'م', 'د.', 'د', 'ا.', 'ا', 'ابونا', 'مهندس', 'دكتور', 'استاذ']);
+
 export function getServantFirstNameKey(name: string): string {
-  const tokens = normalizeArabicServantName(name).split(' ').filter(Boolean);
+  const rawTokens = normalizeArabicServantName(name).split(' ').filter(Boolean);
+  if (rawTokens.length === 0) return '';
+  let idx = 0;
+  while (idx < rawTokens.length - 1 && TITLE_PREFIXES.has(rawTokens[idx])) {
+    idx += 1;
+  }
+  const tokens = rawTokens.slice(idx);
   if (tokens.length === 0) return '';
   if ((tokens[0] === 'عبد' || tokens[0] === 'ابو') && tokens.length >= 2) {
     return `${tokens[0]} ${tokens[1]}`;

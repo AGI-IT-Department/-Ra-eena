@@ -65,6 +65,7 @@ export interface AppSettings {
   servant_pins: Record<string, string>;
   servant_phones: Record<string, string>;
   servant_aliases: Record<string, string>;
+  dismissed_duplicate_pairs: string[];
   whatsapp_templates: CustomWhatsAppTemplate[];
   servant_weekly_only: boolean;
   active_week_label: string;

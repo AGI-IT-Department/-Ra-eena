@@ -39,6 +39,7 @@ interface ServantsTabProps {
   onAddServant: (servantName: string, pin: string, phone?: string) => Promise<void>;
   onRemoveServant: (servantName: string) => Promise<void>;
   onMergeServants?: (fromServant: string, toServant: string) => Promise<void>;
+  onDismissDuplicatePairs?: (pairIds: string[]) => Promise<void>;
   onTransferServantYouth: (
     fromServant: string,
     toServant: string,
@@ -58,6 +59,7 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
   onAddServant,
   onRemoveServant,
   onMergeServants,
+  onDismissDuplicatePairs,
   onTransferServantYouth,
   onOpenAddYouthForServant,
   onSelectServantFilter,
@@ -65,7 +67,7 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [scopeMode, setScopeMode] = useState<'all' | 'weekly'>('all');
-  const [dismissedPairs, setDismissedPairs] = useState<Record<string, boolean>>({});
+  const [localDismissedPairs, setLocalDismissedPairs] = useState<Record<string, boolean>>({});
   const [mergingPairId, setMergingPairId] = useState<string | null>(null);
   const [expandedServants, setExpandedServants] = useState<Record<string, boolean>>({});
   const [editingPins, setEditingPins] = useState<Record<string, string>>({});
@@ -201,8 +203,31 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
       ),
     }));
 
-    return findLikelyDuplicateServantPairs(liteList).filter((p) => !dismissedPairs[p.id]);
-  }, [records, settings.servant_pins, settings.servant_phones, dismissedPairs]);
+    const savedDismissed = new Set(settings.dismissed_duplicate_pairs || []);
+    return findLikelyDuplicateServantPairs(liteList).filter(
+      (p) => !savedDismissed.has(p.id) && !localDismissedPairs[p.id]
+    );
+  }, [
+    records,
+    settings.servant_pins,
+    settings.servant_phones,
+    settings.dismissed_duplicate_pairs,
+    localDismissedPairs,
+  ]);
+
+  const handleDismissPairs = async (pairIds: string[]) => {
+    if (pairIds.length === 0) return;
+    setLocalDismissedPairs((prev) => {
+      const next = { ...prev };
+      pairIds.forEach((id) => {
+        next[id] = true;
+      });
+      return next;
+    });
+    if (onDismissDuplicatePairs) {
+      await onDismissDuplicatePairs(pairIds);
+    }
+  };
 
   const filtered = servantSummaries.filter((s) =>
     s.name.toLowerCase().includes(search.trim().toLowerCase())
@@ -384,18 +409,31 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
       {/* Smart Duplicate Servant Merge Suggestions (e.g., راني -> راني ميلاد, فيكتور -> فيكتور مجدي) */}
       {onMergeServants && duplicateSuggestions.length > 0 && (
         <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-3.5 space-y-2.5">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
-              <GitMerge className="w-4 h-4" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                <GitMerge className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-extrabold text-slate-900">
+                  تم اكتشاف أسماء خدام متشابهة ({duplicateSuggestions.length})
+                </p>
+                <p className="text-[11px] text-slate-600 leading-snug">
+                  يمكنك دمج الاسم القديم (من الإكسل) داخل حساب الخادم الحالي وحفظ الربط تلقائياً للمرات القادمة
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-extrabold text-slate-900">
-                تم اكتشاف أسماء خدام متشابهة ({duplicateSuggestions.length})
-              </p>
-              <p className="text-[11px] text-slate-600 leading-snug">
-                يمكنك دمج الاسم القديم (من الإكسل) داخل حساب الخادم الحالي وحفظ الربط تلقائياً للمرات القادمة
-              </p>
-            </div>
+
+            {duplicateSuggestions.length > 1 && (
+              <button
+                type="button"
+                disabled={Boolean(mergingPairId)}
+                onClick={() => void handleDismissPairs(duplicateSuggestions.map((p) => p.id))}
+                className="min-h-[32px] px-2.5 rounded-xl border border-amber-300 bg-white text-amber-950 hover:bg-amber-100/70 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                الكل مختلفون (حفظ وإخفاء)
+              </button>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -441,9 +479,7 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                     <button
                       type="button"
                       disabled={isMerging}
-                      onClick={() =>
-                        setDismissedPairs((prev) => ({ ...prev, [pair.id]: true }))
-                      }
+                      onClick={() => void handleDismissPairs([pair.id])}
                       className="min-h-[34px] px-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 text-[11px] font-bold whitespace-nowrap cursor-pointer"
                     >
                       شخصان مختلفان
