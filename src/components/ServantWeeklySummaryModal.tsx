@@ -17,12 +17,13 @@ import {
   buildPersonalWhatsAppUrl,
   buildServantWeeklyShareMessage,
   formatPhoneDisplay,
+  formatShortEnglishDate,
   getServantWeeklyActivity,
   getTodayIsoDate,
   isArchivedRecord,
 } from '../utils/helpers';
 
-type WeekPresetKey = 'this_week' | 'last_week' | 'two_weeks_ago' | 'all_time' | 'custom';
+type WeekPresetKey = 'today' | 'this_week' | 'last_week' | 'two_weeks_ago' | 'all_time' | 'custom';
 
 interface ServantWeeklySummaryModalProps {
   open: boolean;
@@ -40,8 +41,12 @@ function getPresetRange(preset: Exclude<WeekPresetKey, 'custom' | 'all_time'>): 
   startDate: string;
   endDate: string;
 } {
+  const today = getTodayIsoDate();
+  if (preset === 'today') {
+    return { startDate: today, endDate: today };
+  }
   if (preset === 'this_week') {
-    return { startDate: addDaysToToday(-6), endDate: getTodayIsoDate() };
+    return { startDate: addDaysToToday(-6), endDate: today };
   }
   if (preset === 'last_week') {
     return { startDate: addDaysToToday(-13), endDate: addDaysToToday(-7) };
@@ -61,6 +66,7 @@ export const ServantWeeklySummaryModal: React.FC<ServantWeeklySummaryModalProps>
   onToast,
 }) => {
   const [selectedServant, setSelectedServant] = useState(servantName);
+  const [servantRangeMode, setServantRangeMode] = useState<'today' | 'week'>('today');
   const [weekPreset, setWeekPreset] = useState<WeekPresetKey>('this_week');
   const [startDate, setStartDate] = useState(() => getPresetRange('this_week').startDate);
   const [endDate, setEndDate] = useState(() => getPresetRange('this_week').endDate);
@@ -70,6 +76,8 @@ export const ServantWeeklySummaryModal: React.FC<ServantWeeklySummaryModalProps>
   const [includeStatusDetails, setIncludeStatusDetails] = useState(true);
   const [includePrayers, setIncludePrayers] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  const todayIso = getTodayIsoDate();
 
   // Sync defaults whenever the modal opens or initial servant changes
   useEffect(() => {
@@ -82,7 +90,15 @@ export const ServantWeeklySummaryModal: React.FC<ServantWeeklySummaryModalProps>
     setStartDate(range.startDate);
     setEndDate(range.endDate);
     setBatchScope('all');
-  }, [open, servantName, isAdminMode, allServants]);
+
+    if (!isAdminMode) {
+      const todayCheck = getServantWeeklyActivity(records, {
+        startDate: todayIso,
+        endDate: todayIso,
+      });
+      setServantRangeMode(todayCheck.items.length > 0 ? 'today' : 'week');
+    }
+  }, [open, servantName, isAdminMode, allServants, records, todayIso]);
 
   const effectiveServant = isAdminMode ? selectedServant : servantName;
 
@@ -134,8 +150,27 @@ export const ServantWeeklySummaryModal: React.FC<ServantWeeklySummaryModalProps>
     return servantAllActiveRecords.filter((r) => r.week_label?.trim() === batchScope);
   }, [isAdminMode, batchScope, servantAllActiveRecords]);
 
+  const servantTodayCount = useMemo(
+    () =>
+      isAdminMode
+        ? 0
+        : getServantWeeklyActivity(scopedRecords, {
+            startDate: todayIso,
+            endDate: todayIso,
+          }).items.length,
+    [isAdminMode, scopedRecords, todayIso]
+  );
+
+  const servantWeekCount = useMemo(
+    () => (isAdminMode ? 0 : getServantWeeklyActivity(scopedRecords, 7).items.length),
+    [isAdminMode, scopedRecords]
+  );
+
   const filterOptions = useMemo(() => {
     if (!isAdminMode) {
+      if (servantRangeMode === 'today') {
+        return { startDate: todayIso, endDate: todayIso };
+      }
       return { days: 7 };
     }
     if (weekPreset === 'all_time') {
@@ -147,7 +182,7 @@ export const ServantWeeklySummaryModal: React.FC<ServantWeeklySummaryModalProps>
       startDate: safeStart,
       endDate: safeEnd,
     };
-  }, [isAdminMode, weekPreset, startDate, endDate]);
+  }, [isAdminMode, servantRangeMode, todayIso, weekPreset, startDate, endDate]);
 
   const periodLabel = useMemo(() => {
     if (!isAdminMode) return '';
@@ -314,6 +349,7 @@ export const ServantWeeklySummaryModal: React.FC<ServantWeeklySummaryModalProps>
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {[
+                    { key: 'today' as const, label: 'اليوم' },
                     { key: 'this_week' as const, label: 'هذا الأسبوع (7 أيام)' },
                     { key: 'last_week' as const, label: 'الأسبوع الماضي' },
                     { key: 'two_weeks_ago' as const, label: 'قبل أسبوعين' },
@@ -406,6 +442,37 @@ export const ServantWeeklySummaryModal: React.FC<ServantWeeklySummaryModalProps>
             </div>
           )}
 
+          {/* Servant Scope Switch: Today's Follow-up Rows vs Last 7 Days */}
+          {!isAdminMode && (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200/90 p-2">
+              <span className="text-[11px] font-bold text-slate-600 px-1">نطاق المشاركة:</span>
+              <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setServantRangeMode('today')}
+                  className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                    servantRangeMode === 'today'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  اليوم {formatShortEnglishDate(todayIso)} ({servantTodayCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setServantRangeMode('week')}
+                  className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                    servantRangeMode === 'week'
+                      ? 'bg-blue-900 text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  آخر 7 أيام ({servantWeekCount})
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Compact Weekly Progress Summary */}
           <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/90 px-3.5 py-2.5 flex items-center justify-between gap-2">
             <div>
@@ -415,10 +482,14 @@ export const ServantWeeklySummaryModal: React.FC<ServantWeeklySummaryModalProps>
               <p className="text-[11px] text-emerald-800/85 mt-0.5">
                 {activity.items.length > 0
                   ? isAdminMode
-                    ? `يشمل كل المتابعات المسجلة للخادم «${effectiveServant}» في الفترة المحددة`
-                    : 'يشمل كل من تواصلت معه أو حدّثت بياناته خلال آخر 7 أيام'
+                    ? `يشمل كل المتابعات وتحديثات البيانات للخادم «${effectiveServant}» في الفترة المحددة`
+                    : servantRangeMode === 'today'
+                    ? `يشمل كل صفوف المتابعة وتحديث البيانات المسجلة اليوم (${formatShortEnglishDate(todayIso)})`
+                    : 'يشمل كل صفوف المتابعة وتحديث البيانات خلال آخر 7 أيام'
                   : isAdminMode
                   ? 'لا توجد متابعات مسجلة لهذا الخادم في الفترة المختارة — جرّب اختيار أسبوع آخر'
+                  : servantRangeMode === 'today'
+                  ? 'لا توجد متابعات مسجلة بتاريخ اليوم بعد — يمكنك التبديل إلى «آخر 7 أيام»'
                   : 'سجّل أول متابعة أو تحديث لأي شاب ليظهر تلقائياً في الملخص الأسبوعي'}
               </p>
             </div>

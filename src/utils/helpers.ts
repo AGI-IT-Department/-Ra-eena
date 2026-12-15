@@ -304,20 +304,34 @@ export function buildServantReminderWhatsAppMessage(
   return [...header, '', ...namesList, '', ...footer].join('\n');
 }
 
+export interface ServantFollowUpLine {
+  typeLabel: string;
+  text: string;
+  date: string;
+  isUpdate: boolean;
+}
+
 export interface ServantWeeklyActivityItem {
   record: YouthRecord;
   entries: CallHistoryEntry[];
   latestDate: string;
   contactChannelLabel: string;
   humanNote: string;
+  followUpLines: ServantFollowUpLine[];
+}
+
+function isPureAutoWhatsAppTemplateNote(note: string): boolean {
+  return note.trim().startsWith('تم إرسال رسالة واتساب');
 }
 
 function isSystemGeneratedNote(note: string): boolean {
   const n = note.trim();
   if (!n) return true;
   return (
-    n.startsWith('تم إرسال رسالة واتساب') ||
+    isPureAutoWhatsAppTemplateNote(n) ||
     n.startsWith('تحديث بيانات:') ||
+    n.startsWith('تحديث بيانات —') ||
+    n === 'تم تحديث بيانات الشاب' ||
     n.startsWith('تمت الموافقة على نقل الشاب للأرشيف') ||
     n.startsWith('تم إلغاء طلب نقل الشاب للأرشيف') ||
     n.startsWith('تم رفض طلب الأرشفة') ||
@@ -326,13 +340,57 @@ function isSystemGeneratedNote(note: string): boolean {
   );
 }
 
+function resolveNormalizedEntryKind(
+  entry: CallHistoryEntry
+): 'attendance' | 'visit' | 'update' | 'whatsapp' | 'call' | 'note' {
+  const note = (entry.note || '').trim();
+  if (entry.type === 'attendance') return 'attendance';
+  if (entry.type === 'visit') return 'visit';
+  if (entry.type === 'update' || note.startsWith('تحديث بيانات')) return 'update';
+  if (entry.type === 'whatsapp' || note.includes('واتساب')) return 'whatsapp';
+  if (entry.type === 'call') return 'call';
+  return 'note';
+}
+
+function getSingleEntryTypeLabel(entry: CallHistoryEntry): string {
+  switch (resolveNormalizedEntryKind(entry)) {
+    case 'call':
+      return 'مكالمة';
+    case 'whatsapp':
+      return 'واتساب';
+    case 'visit':
+      return 'زيارة';
+    case 'attendance':
+      return 'حضور';
+    case 'update':
+      return 'تحديث بيانات';
+    case 'note':
+    default:
+      return 'ملاحظة';
+  }
+}
+
+function cleanEntryTextForShare(entry: CallHistoryEntry): string {
+  const raw = (entry.note || '').trim();
+  if (!raw) return '';
+  if (isPureAutoWhatsAppTemplateNote(raw)) {
+    return 'تم إرسال رسالة واتساب';
+  }
+  if (raw.startsWith('تحديث بيانات:')) {
+    return raw.replace(/^تحديث بيانات:\s*/, '').trim();
+  }
+  if (raw.startsWith('تحديث بيانات —')) {
+    return raw.replace(/^تحديث بيانات\s*—\s*/, '').trim();
+  }
+  return raw;
+}
+
 function resolveWeeklyChannelLabel(entries: CallHistoryEntry[]): string {
-  const hasVisit = entries.some((e) => e.type === 'visit');
-  const hasAttendance = entries.some((e) => e.type === 'attendance');
-  const hasCall = entries.some((e) => e.type === 'call');
-  const hasWhatsapp = entries.some(
-    (e) => e.type === 'whatsapp' || Boolean(e.note && e.note.includes('واتساب'))
-  );
+  const kinds = entries.map(resolveNormalizedEntryKind);
+  const hasVisit = kinds.includes('visit');
+  const hasAttendance = kinds.includes('attendance');
+  const hasCall = kinds.includes('call');
+  const hasWhatsapp = kinds.includes('whatsapp');
 
   const channels: string[] = [];
   if (hasAttendance) channels.push('حضور');
@@ -359,7 +417,7 @@ const SHORT_EN_MONTHS = [
   'Dec',
 ];
 
-function formatShortEnglishDate(isoDate: string): string {
+export function formatShortEnglishDate(isoDate: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
   if (!match) return isoDate.trim();
   const monthIdx = Number(match[2]) - 1;
@@ -378,7 +436,8 @@ export interface WeeklyActivityFilterOptions {
 }
 
 /**
- * Collects all active youth that the servant contacted, visited, or updated within the chosen week/date range.
+ * Collects all active youth that the servant contacted, visited, or updated within the chosen day/week/date range,
+ * preserving ALL follow-up rows (including profile updates and notes) in chronological order (oldest first -> latest last).
  */
 export function getServantWeeklyActivity(
   records: YouthRecord[],
@@ -399,29 +458,57 @@ export function getServantWeeklyActivity(
   const items: ServantWeeklyActivityItem[] = [];
 
   for (const rec of activeRecords) {
-    const recentEntries = (rec.call_history || [])
-      .filter((entry) => {
+    const allHistory = rec.call_history || [];
+    const latestUpdateEntryOverall = allHistory.find(
+      (e) =>
+        resolveNormalizedEntryKind(e) === 'update' &&
+        !(e.note || '').includes('الأرشيف') &&
+        !(e.note || '').includes('الأرشفة')
+    );
+
+    const matchedIndexed = allHistory
+      .map((entry, origIdx) => ({ entry, origIdx }))
+      .filter(({ entry }) => {
         const entryDate = (entry.eventDate || (entry.date ? entry.date.slice(0, 10) : '')).trim();
         if (!entryDate) return false;
         if (opts.allTime) return true;
         if (startIso && entryDate < startIso) return false;
         if (endIso && entryDate > endIso) return false;
         return true;
-      })
-      .sort((a, b) => {
-        const aDate = a.eventDate || a.date || '';
-        const bDate = b.eventDate || b.date || '';
-        return bDate.localeCompare(aDate);
       });
 
-    if (recentEntries.length === 0) continue;
+    if (matchedIndexed.length === 0) continue;
 
+    // Newest-first order for metadata (latestDate, humanNote fallback)
+    const newestFirstIndexed = [...matchedIndexed].sort((a, b) => {
+      const aDay = (a.entry.eventDate || (a.entry.date ? a.entry.date.slice(0, 10) : '')).trim();
+      const bDay = (b.entry.eventDate || (b.entry.date ? b.entry.date.slice(0, 10) : '')).trim();
+      if (aDay !== bDay) return bDay.localeCompare(aDay);
+      const aTs = (a.entry.date || '').trim();
+      const bTs = (b.entry.date || '').trim();
+      if (aTs !== bTs) return bTs.localeCompare(aTs);
+      return a.origIdx - b.origIdx;
+    });
+
+    // Chronological order (oldest first -> latest last) for the WhatsApp share message
+    const chronologicalIndexed = [...matchedIndexed].sort((a, b) => {
+      const aDay = (a.entry.eventDate || (a.entry.date ? a.entry.date.slice(0, 10) : '')).trim();
+      const bDay = (b.entry.eventDate || (b.entry.date ? b.entry.date.slice(0, 10) : '')).trim();
+      if (aDay !== bDay) return aDay.localeCompare(bDay);
+      const aTs = (a.entry.date || '').trim();
+      const bTs = (b.entry.date || '').trim();
+      if (aTs !== bTs) return aTs.localeCompare(bTs);
+      // call_history prepends new entries at index 0, so higher origIdx = earlier action
+      return b.origIdx - a.origIdx;
+    });
+
+    const recentEntries = newestFirstIndexed.map((x) => x.entry);
     const latest = recentEntries[0];
     const latestDate =
       latest.eventDate?.trim() || (latest.date ? latest.date.slice(0, 10) : getTodayIsoDate());
     const contactChannelLabel = resolveWeeklyChannelLabel(recentEntries);
 
-    // Pick only the latest genuine human reply/note (skip auto-generated system log lines)
+    // Pick the latest genuine human reply/note (fallback for compact displays)
     let humanNote = '';
     for (const entry of recentEntries) {
       const cleaned = (entry.note || '').trim();
@@ -431,8 +518,57 @@ export function getServantWeeklyActivity(
       }
     }
 
-    if (!humanNote && rec.notes?.trim() && !isSystemGeneratedNote(rec.notes)) {
-      humanNote = rec.notes.trim();
+    const savedProfileNote = (rec.notes || '').trim();
+    if (!humanNote && savedProfileNote && !isSystemGeneratedNote(savedProfileNote)) {
+      humanNote = savedProfileNote;
+    }
+
+    // Collect ALL follow-up rows chronologically (earliest action first -> latest action last)
+    const hasNonAutoEntry = chronologicalIndexed.some(
+      ({ entry }) => Boolean(entry.note?.trim()) && !isPureAutoWhatsAppTemplateNote(entry.note || '')
+    );
+
+    const seenLineKeys = new Set<string>();
+    const followUpLines: ServantFollowUpLine[] = [];
+
+    for (const { entry } of chronologicalIndexed) {
+      const rawNote = (entry.note || '').trim();
+      // Skip redundant auto-WhatsApp click log when other detailed follow-ups/updates exist
+      if (hasNonAutoEntry && isPureAutoWhatsAppTemplateNote(rawNote)) {
+        continue;
+      }
+      let cleanedText = cleanEntryTextForShare(entry);
+      if (!cleanedText) continue;
+
+      const kind = resolveNormalizedEntryKind(entry);
+      const isUpdate = kind === 'update';
+
+      // For previously saved profile update rows that didn't embed the update note yet,
+      // attach record.notes so the servant's update note always appears in the share message.
+      if (
+        isUpdate &&
+        entry === latestUpdateEntryOverall &&
+        savedProfileNote &&
+        !isSystemGeneratedNote(savedProfileNote) &&
+        !cleanedText.includes(savedProfileNote) &&
+        !cleanedText.includes('ملاحظة:')
+      ) {
+        cleanedText = `${cleanedText} — ملاحظة: ${savedProfileNote}`;
+      }
+
+      const typeLabel = getSingleEntryTypeLabel(entry);
+      const entryDate =
+        entry.eventDate?.trim() || (entry.date ? entry.date.slice(0, 10) : latestDate);
+      const dedupeKey = `${typeLabel}|${cleanedText}`;
+      if (seenLineKeys.has(dedupeKey)) continue;
+      seenLineKeys.add(dedupeKey);
+
+      followUpLines.push({
+        typeLabel,
+        text: cleanedText,
+        date: entryDate,
+        isUpdate,
+      });
     }
 
     items.push({
@@ -441,6 +577,7 @@ export function getServantWeeklyActivity(
       latestDate,
       contactChannelLabel,
       humanNote,
+      followUpLines,
     });
   }
 
@@ -479,15 +616,26 @@ export function buildServantWeeklyShareMessage(
   });
   const divider = '──────────────';
 
+  const isSingleDay = Boolean(
+    !options?.allTime &&
+      options?.startDate &&
+      options?.endDate &&
+      options.startDate === options.endDate
+  );
+
   let resolvedPeriodLine = '';
   if (options?.periodLabel?.trim()) {
     resolvedPeriodLine = `📅 ${options.periodLabel.trim()}`;
+  } else if (isSingleDay && options?.startDate) {
+    resolvedPeriodLine = `📅 اليوم: ${formatShortEnglishDate(options.startDate)}`;
   } else if (!options?.allTime && options?.startDate && options?.endDate) {
     resolvedPeriodLine = `📅 ${formatShortEnglishDate(options.startDate)} – ${formatShortEnglishDate(options.endDate)}`;
   }
 
+  const titleLine = isSingleDay ? `*ملخص افتقاد اليوم* ✨` : `*ملخص افتقاد الأسبوع* ✨`;
+
   const lines: string[] = [
-    `*ملخص افتقاد الأسبوع* ✨`,
+    titleLine,
     ...(resolvedPeriodLine ? [resolvedPeriodLine] : []),
     `الخادم: *${servantName}* · الإنجاز: *${items.length}/${totalActive}* (${completionPct}%)`,
     divider,
@@ -504,25 +652,48 @@ export function buildServantWeeklyShareMessage(
 
       lines.push('');
       lines.push(`*${idx + 1}. ${rec.youth_name}*`);
-      lines.push(`_${item.contactChannelLabel} · ${shortDate}_`);
 
-      if (includeReplies && item.humanNote) {
-        const cleanBoldNote = item.humanNote.replace(/\s*\n+\s*/g, ' — ').replace(/\*/g, '');
-        lines.push(`> *${cleanBoldNote}*`);
+      const combinedFollowUpText = item.followUpLines.map((l) => l.text).join(' ');
+
+      if (includeReplies && item.followUpLines.length > 0) {
+        if (item.followUpLines.length === 1) {
+          const single = item.followUpLines[0];
+          const singleDate = formatShortEnglishDate(single.date);
+          const cleanBold = single.text.replace(/\s*\n+\s*/g, ' — ').replace(/\*/g, '');
+          lines.push(`_${single.typeLabel} · ${singleDate}_`);
+          lines.push(`> *${cleanBold}*`);
+        } else {
+          lines.push(`_${item.contactChannelLabel} · ${shortDate}_`);
+          item.followUpLines.forEach((entryLine) => {
+            const cleanBold = entryLine.text.replace(/\s*\n+\s*/g, ' — ').replace(/\*/g, '');
+            const dateSuffix =
+              !isSingleDay && entryLine.date !== item.latestDate
+                ? ` (${formatShortEnglishDate(entryLine.date)})`
+                : '';
+            lines.push(`• _${entryLine.typeLabel}${dateSuffix}:_ *${cleanBold}*`);
+          });
+        }
+      } else {
+        lines.push(`_${item.contactChannelLabel} · ${shortDate}_`);
+        if (includeReplies && item.humanNote) {
+          const cleanBoldNote = item.humanNote.replace(/\s*\n+\s*/g, ' — ').replace(/\*/g, '');
+          lines.push(`> *${cleanBoldNote}*`);
+        }
       }
 
       if (includeStatusDetails) {
         const metaParts: string[] = [];
         const location = rec.emirate_area?.trim() || rec.in_or_out_uae?.trim();
         const reason = rec.absence_reason?.trim();
+        const alreadyMentionedText = `${combinedFollowUpText} ${item.humanNote}`;
 
-        if (location && (!item.humanNote || !item.humanNote.includes(location))) {
+        if (location && !alreadyMentionedText.includes(location)) {
           metaParts.push(location);
         }
-        if (reason && (!item.humanNote || !item.humanNote.includes(reason))) {
+        if (reason && !alreadyMentionedText.includes(reason)) {
           metaParts.push(reason);
         }
-        if (rec.visit_required === 'نعم') {
+        if (rec.visit_required === 'نعم' && !alreadyMentionedText.includes('مطلوب زيارة')) {
           metaParts.push('مطلوب زيارة 🏠');
         }
 
@@ -530,8 +701,9 @@ export function buildServantWeeklyShareMessage(
           lines.push(`📍 ${metaParts.join(' · ')}`);
         }
 
-        if (rec.next_followup_date?.trim()) {
-          lines.push(`📅 المتابعة: ${formatShortEnglishDate(rec.next_followup_date.trim())}`);
+        const nextFollowUp = rec.next_followup_date?.trim();
+        if (nextFollowUp && !alreadyMentionedText.includes(nextFollowUp)) {
+          lines.push(`📅 المتابعة: ${formatShortEnglishDate(nextFollowUp)}`);
         }
       }
 
@@ -542,7 +714,9 @@ export function buildServantWeeklyShareMessage(
   } else {
     lines.push(
       '',
-      options?.startDate || options?.endDate || options?.periodLabel
+      isSingleDay
+        ? 'لم يتم تسجيل متابعات اليوم بعد.'
+        : options?.startDate || options?.endDate || options?.periodLabel
         ? 'لم يتم تسجيل متابعات في الفترة المحددة بعد.'
         : 'لم يتم تسجيل متابعات خلال آخر 7 أيام بعد.'
     );

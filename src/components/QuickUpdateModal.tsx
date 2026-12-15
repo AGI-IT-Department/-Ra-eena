@@ -121,6 +121,14 @@ function getEntryMeta(entry: CallHistoryEntry) {
       iconBg: 'bg-amber-100 text-amber-800',
     };
   }
+  if (entry.type === 'update' || entry.note.trim().startsWith('تحديث بيانات')) {
+    return {
+      label: 'تحديث بيانات',
+      icon: ClipboardEdit,
+      tone: 'text-blue-900',
+      iconBg: 'bg-blue-50 text-blue-900',
+    };
+  }
   if (entry.type === 'whatsapp' || entry.note.includes('واتساب')) {
     return {
       label: 'واتساب',
@@ -146,10 +154,10 @@ function getEntryMeta(entry: CallHistoryEntry) {
     };
   }
   return {
-    label: 'تحديث متابعة',
+    label: 'تحديث بيانات',
     icon: ClipboardEdit,
     tone: 'text-blue-900',
-    iconBg: 'bg-slate-100 text-blue-900',
+    iconBg: 'bg-blue-50 text-blue-900',
   };
 }
 
@@ -315,28 +323,109 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
     const finalServant = isAdmin && assignedServant.trim() ? assignedServant.trim() : record.servant_name;
     const servantChanged = finalServant !== record.servant_name;
 
-    const summaryPieces = [
-      nameChanged ? `تعديل الاسم: ${cleanYouthName}` : null,
-      phoneChanged
-        ? `تعديل الرقم: ${normalizedNewPhone ? formatPhoneDisplay(normalizedNewPhone) : 'مسح الرقم'}`
-        : null,
-      servantChanged ? `نقل للخادم: ${finalServant}` : null,
-      inOrOutUae || null,
-      emirateArea ? `المنطقة: ${emirateArea}` : null,
-      absenceReason ? `السبب: ${absenceReason}` : null,
-      visitRequired === 'نعم' ? 'مطلوب زيارة' : null,
-      nextFollowUpDate ? `المتابعة القادمة: ${nextFollowUpDate}` : null,
-    ].filter(Boolean);
+    const cleanInOut = inOrOutUae.trim();
+    const cleanEmirate = emirateArea.trim();
+    const cleanReason = absenceReason.trim();
+    const cleanResidency = residencyStatus.trim();
+    const cleanVisitReq = visitRequired.trim();
+    const cleanVisitDate = cleanVisitReq === 'نعم' ? visitDate.trim() : '';
+    const cleanVisitCompanion = cleanVisitReq === 'نعم' ? visitCompanion.trim() : '';
+    const cleanNextFollowUp = nextFollowUpDate.trim();
+    const cleanJob = job.trim();
+    const cleanBirthDate = birthDate.trim();
+    const cleanTimeInCountry = timeInCountry.trim();
+    const cleanConfessionFather = confessionFather.trim();
+    const cleanPrayer = prayerRequest.trim();
+    const cleanNotes = notes.trim();
+
+    const priorityLabelMap: Record<YouthPriority, string> = {
+      urgent: 'عاجل',
+      attention: 'متابعة',
+      normal: 'عادي',
+    };
+
+    // Build a concise diff of every field that actually changed
+    const changedPieces: string[] = [];
+    if (nameChanged) changedPieces.push(`الاسم: ${cleanYouthName}`);
+    if (phoneChanged) {
+      changedPieces.push(
+        `الرقم: ${normalizedNewPhone ? formatPhoneDisplay(normalizedNewPhone) : 'تم مسحه'}`
+      );
+    }
+    if (servantChanged) changedPieces.push(`الخادم: ${finalServant}`);
+    if (cleanInOut !== (record.in_or_out_uae || '').trim() && cleanInOut) {
+      changedPieces.push(cleanInOut);
+    }
+    if (cleanEmirate !== (record.emirate_area || '').trim() && cleanEmirate) {
+      changedPieces.push(`المنطقة: ${cleanEmirate}`);
+    }
+    if (cleanReason !== (record.absence_reason || '').trim() && cleanReason) {
+      changedPieces.push(`السبب: ${cleanReason}`);
+    }
+    if (formattedAnotherChurch !== (record.another_church || '').trim() && formattedAnotherChurch) {
+      changedPieces.push(`كنيسة أخرى: ${formattedAnotherChurch}`);
+    }
+    if (cleanResidency !== (record.residency_status || '').trim() && cleanResidency) {
+      changedPieces.push(`الإقامة: ${cleanResidency}`);
+    }
+    if (cleanVisitReq !== (record.visit_required || '').trim() && cleanVisitReq) {
+      changedPieces.push(cleanVisitReq === 'نعم' ? 'مطلوب زيارة' : 'غير مطلوب زيارة');
+    }
+    if (cleanVisitDate !== (record.visit_date || '').trim() && cleanVisitDate) {
+      changedPieces.push(`موعد الزيارة: ${cleanVisitDate}`);
+    }
+    if (cleanVisitCompanion !== (record.visit_companion || '').trim() && cleanVisitCompanion) {
+      changedPieces.push(`مرافق الزيارة: ${cleanVisitCompanion}`);
+    }
+    if (cleanNextFollowUp !== (record.next_followup_date || '').trim() && cleanNextFollowUp) {
+      changedPieces.push(`المتابعة القادمة: ${cleanNextFollowUp}`);
+    }
+    if (cleanJob !== (record.job || '').trim() && cleanJob) {
+      changedPieces.push(`الوظيفة: ${cleanJob}`);
+    }
+    if (cleanBirthDate !== (record.birth_date || '').trim() && cleanBirthDate) {
+      changedPieces.push(`تاريخ الميلاد: ${cleanBirthDate}`);
+    }
+    if (cleanTimeInCountry !== (record.time_in_country || '').trim() && cleanTimeInCountry) {
+      changedPieces.push(`المدة في البلد: ${cleanTimeInCountry}`);
+    }
+    if (cleanConfessionFather !== (record.confession_father || '').trim() && cleanConfessionFather) {
+      changedPieces.push(`أب الاعتراف: ${cleanConfessionFather}`);
+    }
+    if (cleanPrayer !== (record.prayer_request || '').trim() && cleanPrayer) {
+      changedPieces.push(`طلبة صلاة: ${cleanPrayer}`);
+    }
+    if (priority !== (record.priority || 'normal')) {
+      changedPieces.push(`الأولوية: ${priorityLabelMap[priority]}`);
+    }
+
+    // Fallback summary if user saved existing profile details without changing individual fields
+    const summaryPieces =
+      changedPieces.length > 0
+        ? changedPieces
+        : [
+            cleanInOut || null,
+            cleanEmirate ? `المنطقة: ${cleanEmirate}` : null,
+            cleanReason ? `السبب: ${cleanReason}` : null,
+            cleanVisitReq === 'نعم' ? 'مطلوب زيارة' : null,
+            cleanNextFollowUp ? `المتابعة القادمة: ${cleanNextFollowUp}` : null,
+          ].filter((p): p is string => Boolean(p));
+
+    const summaryText =
+      summaryPieces.length > 0 && cleanNotes
+        ? `تحديث بيانات: ${summaryPieces.join(' · ')} — ملاحظة: ${cleanNotes}`
+        : summaryPieces.length > 0
+        ? `تحديث بيانات: ${summaryPieces.join(' · ')}`
+        : cleanNotes
+        ? `تحديث بيانات — ملاحظة: ${cleanNotes}`
+        : 'تم تحديث بيانات الشاب';
 
     const newLogEntry: CallHistoryEntry = {
       date: new Date().toISOString(),
       eventDate: new Date().toISOString().slice(0, 10),
       servant: actorName,
       type: 'update',
-      note:
-        summaryPieces.length > 0
-          ? `تحديث بيانات: ${summaryPieces.join(' · ')}`
-          : 'تم تحديث بيانات الشاب',
+      note: summaryText,
     };
 
     const updatedRecord: YouthRecord = {
@@ -1771,64 +1860,105 @@ export const QuickUpdateModal: React.FC<QuickUpdateModalProps> = ({
                   </div>
                 ) : (
                   <ol className="relative space-y-2">
-                    {filteredHistory.map((entry, idx) => {
-                      const meta = getEntryMeta(entry);
-                      const EntryIcon = meta.icon;
-                      const displayDate = entry.eventDate || formatArabicDateTime(entry.date);
-                      return (
-                        <li
-                          key={`${entry.date}-${idx}`}
-                          className="group rounded-xl bg-slate-50/60 hover:bg-white border border-slate-200/80 hover:border-slate-300/90 px-3 py-2 transition-colors"
-                        >
-                          <div className="flex items-start gap-2.5">
-                            <div
-                              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${meta.iconBg}`}
-                            >
-                              <EntryIcon className="w-3.5 h-3.5" />
-                            </div>
+                    {(() => {
+                      const latestUpdateEntry = historyList.find(
+                        (e) =>
+                          e.note.trim().startsWith('تحديث بيانات') ||
+                          e.note.trim() === 'تم تحديث بيانات الشاب' ||
+                          (e.type === 'update' &&
+                            !e.note.includes('الأرشيف') &&
+                            !e.note.includes('الأرشفة'))
+                      );
+                      const savedProfileNote = (record.notes || '').trim();
 
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5 text-[11px] sm:text-xs min-w-0">
-                                  <span className={`font-extrabold whitespace-nowrap ${meta.tone}`}>
-                                    {meta.label}
-                                  </span>
-                                  <span aria-hidden="true" className="text-slate-300">
-                                    ·
-                                  </span>
-                                  <span className="font-semibold text-slate-700 truncate">
-                                    {entry.servant}
-                                  </span>
-                                </div>
+                      return filteredHistory.map((entry, idx) => {
+                        const meta = getEntryMeta(entry);
+                        const EntryIcon = meta.icon;
+                        const displayDate = entry.eventDate || formatArabicDateTime(entry.date);
+                        const isLatestUpdate = entry === latestUpdateEntry;
+                        const rawNote = entry.note || '';
 
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <span
-                                    dir="ltr"
-                                    className="font-code text-[10.5px] font-semibold text-slate-500 tabular-nums"
-                                  >
-                                    {displayDate}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleDeleteHistoryEntry(idx)}
-                                    disabled={saving}
-                                    className="p-1 rounded-md text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
-                                    title="حذف هذا السجل"
-                                    aria-label="حذف السجل"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
+                        // Split embedded " — ملاحظة: ..." or attach saved record.notes for legacy update rows
+                        let mainNoteText = rawNote;
+                        let attachedUpdateNote = '';
+                        const noteSplitIdx = rawNote.indexOf('— ملاحظة:');
+                        if (noteSplitIdx !== -1) {
+                          mainNoteText = rawNote.slice(0, noteSplitIdx).trim();
+                          attachedUpdateNote = rawNote
+                            .slice(noteSplitIdx + '— ملاحظة:'.length)
+                            .trim();
+                        } else if (
+                          isLatestUpdate &&
+                          savedProfileNote &&
+                          !rawNote.includes(savedProfileNote)
+                        ) {
+                          attachedUpdateNote = savedProfileNote;
+                        }
+
+                        return (
+                          <li
+                            key={`${entry.date}-${idx}`}
+                            className="group rounded-xl bg-slate-50/60 hover:bg-white border border-slate-200/80 hover:border-slate-300/90 px-3 py-2 transition-colors"
+                          >
+                            <div className="flex items-start gap-2.5">
+                              <div
+                                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${meta.iconBg}`}
+                              >
+                                <EntryIcon className="w-3.5 h-3.5" />
                               </div>
 
-                              <p className="text-xs sm:text-[13px] text-slate-800 leading-relaxed mt-0.5 break-words">
-                                {entry.note}
-                              </p>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-1.5 text-[11px] sm:text-xs min-w-0">
+                                    <span className={`font-extrabold whitespace-nowrap ${meta.tone}`}>
+                                      {meta.label}
+                                    </span>
+                                    <span aria-hidden="true" className="text-slate-300">
+                                      ·
+                                    </span>
+                                    <span className="font-semibold text-slate-700 truncate">
+                                      {entry.servant}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <span
+                                      dir="ltr"
+                                      className="font-code text-[10.5px] font-semibold text-slate-500 tabular-nums"
+                                    >
+                                      {displayDate}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDeleteHistoryEntry(idx)}
+                                      disabled={saving}
+                                      className="p-1 rounded-md text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                                      title="حذف هذا السجل"
+                                      aria-label="حذف السجل"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {mainNoteText && (
+                                  <p className="text-xs sm:text-[13px] text-slate-800 leading-relaxed mt-0.5 break-words">
+                                    {mainNoteText}
+                                  </p>
+                                )}
+
+                                {attachedUpdateNote && (
+                                  <p className="text-xs sm:text-[13px] text-blue-950 font-semibold leading-relaxed mt-1 bg-blue-50/70 border border-blue-200/70 rounded-lg px-2.5 py-1 break-words">
+                                    <span className="text-blue-800 font-bold">ملاحظة: </span>
+                                    {attachedUpdateNote}
+                                  </p>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        </li>
-                      );
-                    })}
+                          </li>
+                        );
+                      });
+                    })()}
                   </ol>
                 )}
               </div>
