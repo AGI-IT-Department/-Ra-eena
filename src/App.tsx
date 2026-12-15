@@ -137,6 +137,8 @@ export default function App() {
   const [addYouthDefaultServant, setAddYouthDefaultServant] = useState<string | undefined>(undefined);
   const [busyArchiveCode, setBusyArchiveCode] = useState<string | null>(null);
   const [weeklyShareOpen, setWeeklyShareOpen] = useState(false);
+  const [adminWeeklyShareOpen, setAdminWeeklyShareOpen] = useState(false);
+  const [adminWeeklyShareServant, setAdminWeeklyShareServant] = useState<string>('');
   const [togglingServantScope, setTogglingServantScope] = useState(false);
 
   // Notifications state
@@ -1220,6 +1222,22 @@ export default function App() {
 
                     {isAdmin ? (
                       <>
+                        {distinctServants.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAdminWeeklyShareServant(
+                                servantFilter !== 'all' ? servantFilter : distinctServants[0] || ''
+                              );
+                              setAdminWeeklyShareOpen(true);
+                            }}
+                            title="مشاركة ملخص الافتقاد الأسبوعي لأي خادم على واتساب"
+                            className="min-h-[34px] sm:min-h-[38px] flex items-center gap-1.5 rounded-xl bg-emerald-600 px-2.5 sm:px-3 text-xs font-bold text-white hover:bg-emerald-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            <Share2 className="w-3.5 h-3.5 shrink-0" />
+                            <span className="hidden sm:inline">مشاركة افتقاد</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -1728,6 +1746,10 @@ export default function App() {
                 setActiveFilter('all');
                 setAdminTab('followup');
               }}
+              onOpenWeeklyShare={(servantName) => {
+                setAdminWeeklyShareServant(servantName || distinctServants[0] || '');
+                setAdminWeeklyShareOpen(true);
+              }}
             />
           )}
 
@@ -1857,18 +1879,32 @@ export default function App() {
       <SupabaseSqlModal open={sqlModalOpen} onClose={() => setSqlModalOpen(false)} />
 
       {isAdmin && (
-        <AddYouthModal
-          open={addYouthModalOpen}
-          servants={distinctServants}
-          existingCodes={existingYouthCodes}
-          defaultServantName={addYouthDefaultServant}
-          saving={savingRecord}
-          onClose={() => {
-            setAddYouthModalOpen(false);
-            setAddYouthDefaultServant(undefined);
-          }}
-          onAdd={handleAddYouth}
-        />
+        <>
+          <AddYouthModal
+            open={addYouthModalOpen}
+            servants={distinctServants}
+            existingCodes={existingYouthCodes}
+            defaultServantName={addYouthDefaultServant}
+            saving={savingRecord}
+            onClose={() => {
+              setAddYouthModalOpen(false);
+              setAddYouthDefaultServant(undefined);
+            }}
+            onAdd={handleAddYouth}
+          />
+
+          <ServantWeeklySummaryModal
+            open={adminWeeklyShareOpen}
+            isAdminMode
+            servantName={adminWeeklyShareServant || distinctServants[0] || ''}
+            records={records}
+            allRecords={records}
+            allServants={distinctServants}
+            servantPhones={settings.servant_phones}
+            onClose={() => setAdminWeeklyShareOpen(false)}
+            onToast={showToast}
+          />
+        </>
       )}
 
       {!isAdmin && session.servantName && (

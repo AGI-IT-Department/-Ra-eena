@@ -11,6 +11,7 @@ import {
   Phone,
   Plus,
   Search,
+  Share2,
   Trash2,
   UserPlus,
   Users,
@@ -45,6 +46,7 @@ interface ServantsTabProps {
   ) => Promise<void>;
   onOpenAddYouthForServant: (servantName: string) => void;
   onSelectServantFilter: (servantName: string) => void;
+  onOpenWeeklyShare?: (servantName?: string) => void;
 }
 
 export const ServantsTab: React.FC<ServantsTabProps> = ({
@@ -59,6 +61,7 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
   onTransferServantYouth,
   onOpenAddYouthForServant,
   onSelectServantFilter,
+  onOpenWeeklyShare,
 }) => {
   const [search, setSearch] = useState('');
   const [scopeMode, setScopeMode] = useState<'all' | 'weekly'>('all');
@@ -303,17 +306,29 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
             <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setShowAddForm((prev) => !prev);
-              setAddError('');
-            }}
-            className="min-h-[44px] px-4 rounded-xl bg-blue-900 text-white text-xs sm:text-sm font-bold hover:bg-blue-800 transition-colors flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>إضافة خادم جديد</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {onOpenWeeklyShare && allServants.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onOpenWeeklyShare()}
+                className="flex-1 sm:flex-initial min-h-[44px] px-3.5 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-bold hover:bg-emerald-700 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Share2 className="w-4 h-4 shrink-0" />
+                <span>مشاركة افتقاد أسبوعي</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddForm((prev) => !prev);
+                setAddError('');
+              }}
+              className="flex-1 sm:flex-initial min-h-[44px] px-4 rounded-xl bg-blue-900 text-white text-xs sm:text-sm font-bold hover:bg-blue-800 transition-colors flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>إضافة خادم جديد</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -948,6 +963,18 @@ export const ServantsTab: React.FC<ServantsTabProps> = ({
                       </button>
                     )}
                   </div>
+
+                  {/* Direct Weekly Visitation Summary Share for this Servant */}
+                  {onOpenWeeklyShare && servant.total > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenWeeklyShare(servant.name)}
+                      className="w-full min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50/80 text-emerald-900 hover:bg-emerald-100/80 text-[11px] sm:text-xs font-bold transition-colors px-3 cursor-pointer"
+                    >
+                      <Share2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>مشاركة الافتقاد الأسبوعي للخادم (واتساب)</span>
+                    </button>
+                  )}
 
                   {/* Selective or Bulk Transfer Youth from this Servant */}
                   {servant.total > 0 && otherServants.length > 0 && (

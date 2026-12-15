@@ -370,26 +370,43 @@ function formatShortEnglishDate(isoDate: string): string {
   return `\u200E${day} ${monthLabel}\u200E`;
 }
 
+export interface WeeklyActivityFilterOptions {
+  days?: number;
+  startDate?: string; // YYYY-MM-DD inclusive
+  endDate?: string; // YYYY-MM-DD inclusive
+  allTime?: boolean;
+}
+
 /**
- * Collects all active youth that the servant contacted, visited, or updated within the last `days` days.
+ * Collects all active youth that the servant contacted, visited, or updated within the chosen week/date range.
  */
 export function getServantWeeklyActivity(
   records: YouthRecord[],
-  days = 7
+  daysOrOptions: number | WeeklyActivityFilterOptions = 7
 ): {
   items: ServantWeeklyActivityItem[];
   totalActive: number;
   completionPct: number;
 } {
+  const opts: WeeklyActivityFilterOptions =
+    typeof daysOrOptions === 'number' ? { days: daysOrOptions } : daysOrOptions;
+
   const activeRecords = records.filter((r) => r.archive_status !== 'archived');
-  const cutoffIso = addDaysToToday(-days);
+  const startIso = opts.allTime
+    ? ''
+    : opts.startDate?.trim() || addDaysToToday(-(opts.days ?? 7));
+  const endIso = opts.allTime ? '' : opts.endDate?.trim() || '';
   const items: ServantWeeklyActivityItem[] = [];
 
   for (const rec of activeRecords) {
     const recentEntries = (rec.call_history || [])
       .filter((entry) => {
         const entryDate = (entry.eventDate || (entry.date ? entry.date.slice(0, 10) : '')).trim();
-        return Boolean(entryDate) && entryDate >= cutoffIso;
+        if (!entryDate) return false;
+        if (opts.allTime) return true;
+        if (startIso && entryDate < startIso) return false;
+        if (endIso && entryDate > endIso) return false;
+        return true;
       })
       .sort((a, b) => {
         const aDate = a.eventDate || a.date || '';
@@ -443,6 +460,10 @@ export function buildServantWeeklyShareMessage(
     includeStatusDetails?: boolean;
     includePrayers?: boolean;
     days?: number;
+    startDate?: string;
+    endDate?: string;
+    allTime?: boolean;
+    periodLabel?: string;
   }
 ): string {
   const days = options?.days ?? 7;
@@ -450,11 +471,24 @@ export function buildServantWeeklyShareMessage(
   const includeStatusDetails = options?.includeStatusDetails ?? true;
   const includePrayers = options?.includePrayers ?? false;
 
-  const { items, totalActive, completionPct } = getServantWeeklyActivity(records, days);
+  const { items, totalActive, completionPct } = getServantWeeklyActivity(records, {
+    days,
+    startDate: options?.startDate,
+    endDate: options?.endDate,
+    allTime: options?.allTime,
+  });
   const divider = '──────────────';
+
+  let resolvedPeriodLine = '';
+  if (options?.periodLabel?.trim()) {
+    resolvedPeriodLine = `📅 ${options.periodLabel.trim()}`;
+  } else if (!options?.allTime && options?.startDate && options?.endDate) {
+    resolvedPeriodLine = `📅 ${formatShortEnglishDate(options.startDate)} – ${formatShortEnglishDate(options.endDate)}`;
+  }
 
   const lines: string[] = [
     `*ملخص افتقاد الأسبوع* ✨`,
+    ...(resolvedPeriodLine ? [resolvedPeriodLine] : []),
     `الخادم: *${servantName}* · الإنجاز: *${items.length}/${totalActive}* (${completionPct}%)`,
     divider,
   ];
@@ -506,7 +540,12 @@ export function buildServantWeeklyShareMessage(
       }
     });
   } else {
-    lines.push('', 'لم يتم تسجيل متابعات خلال آخر 7 أيام بعد.');
+    lines.push(
+      '',
+      options?.startDate || options?.endDate || options?.periodLabel
+        ? 'لم يتم تسجيل متابعات في الفترة المحددة بعد.'
+        : 'لم يتم تسجيل متابعات خلال آخر 7 أيام بعد.'
+    );
   }
 
   lines.push('', divider, `*راعِينا | Raeena*`, `_نفتقد بمحبة، ونتابع بأمانة_ 🙏`);
