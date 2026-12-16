@@ -64,7 +64,12 @@ export const WeekFilterBar: React.FC<WeekFilterBarProps> = ({
                   : 'bg-slate-50/80 border-slate-200 text-slate-700 hover:bg-white hover:border-blue-900/35'
               }`}
             >
-              <span>{opt.label}</span>
+              <span
+                dir={/^W\d+$/i.test(opt.label) ? 'ltr' : undefined}
+                className={/^W\d+$/i.test(opt.label) ? 'font-code font-extrabold tracking-wide' : undefined}
+              >
+                {opt.label}
+              </span>
               {opt.isCurrentBatch && opt.kind !== 'all' && (
                 <span
                   className={`text-[10px] font-extrabold px-1.5 py-0.25 rounded-md ${

@@ -64,6 +64,7 @@ import {
   buildWeekFilterOptions,
   computeWeekLabelBackfill,
   filterRecordsByWeekKey,
+  normalizeWeekLabel,
 } from './utils/weekBatches';
 import {
   collectTodayAlerts,
@@ -119,6 +120,7 @@ export default function App() {
     dismissed_duplicate_pairs: [],
     whatsapp_templates: DEFAULT_WHATSAPP_TEMPLATES,
     servant_weekly_only: true,
+    servant_visible_week: 'latest_batch',
     active_week_label: '',
   });
   const [session, setSession] = useState<AuthSession | null>(() => readStoredSession());
@@ -179,14 +181,32 @@ export default function App() {
         dataService.fetchSettings(),
       ]);
 
-      // Normalize bare numeric week labels ("1" -> "الأسبوع الأول") and auto-name
-      // any unlabeled latest-batch records as the next sequential week (e.g. "الأسبوع الثاني")
+      // Normalize week labels ("1" / "الأسبوع الأول" -> "W1", unlabeled latest batch -> "W2", ...)
       const { normalizedRecords, changedRows, latestWeekLabel } =
         computeWeekLabelBackfill(fetchedRecords);
 
       let resolvedSettings = fetchedSettings;
-      if (latestWeekLabel && !fetchedSettings.active_week_label?.trim()) {
-        resolvedSettings = { ...fetchedSettings, active_week_label: latestWeekLabel };
+      const normalizedActiveWeek = fetchedSettings.active_week_label?.trim()
+        ? normalizeWeekLabel(fetchedSettings.active_week_label)
+        : latestWeekLabel || '';
+
+      let normalizedServantWeek = (fetchedSettings.servant_visible_week || '').trim();
+      if (normalizedServantWeek.startsWith('week:')) {
+        const innerLabel = normalizeWeekLabel(normalizedServantWeek.slice(5));
+        normalizedServantWeek = innerLabel ? `week:${innerLabel}` : 'latest_batch';
+      } else if (!normalizedServantWeek) {
+        normalizedServantWeek = fetchedSettings.servant_weekly_only ? 'latest_batch' : 'all';
+      }
+
+      if (
+        normalizedActiveWeek !== (fetchedSettings.active_week_label || '').trim() ||
+        normalizedServantWeek !== (fetchedSettings.servant_visible_week || '').trim()
+      ) {
+        resolvedSettings = {
+          ...fetchedSettings,
+          active_week_label: normalizedActiveWeek,
+          servant_visible_week: normalizedServantWeek,
+        };
       }
 
       setRecords(normalizedRecords);
@@ -246,26 +266,57 @@ export default function App() {
     localStorage.removeItem(SESSION_STORAGE_KEY);
   };
 
-  // Scope records by role:
-  // - Admin ALWAYS sees ALL youth across all weeks in Follow-up & Analytics.
-  // - Servant ONLY sees their own active youth — and when weekly mode is ON, ONLY this week's new batch (is_latest_batch).
-  const scopedRecords = useMemo(() => {
-    if (!session) return [];
-    if (session.role === 'servant' && session.servantName) {
-      return records.filter((r) => {
-        if (r.servant_name?.trim() !== session.servantName) return false;
-        if (isArchivedRecord(r)) return false;
-        if (settings.servant_weekly_only && !r.is_latest_batch) return false;
-        return true;
-      });
-    }
-    return records;
-  }, [records, session, settings.servant_weekly_only]);
-
   const adminWeekFilterOptions = useMemo(
     () => buildWeekFilterOptions(records, settings.active_week_label),
     [records, settings.active_week_label]
   );
+
+  // Resolve the active week scope shown on Servants' pages ('all' | 'week:W1' | 'week:W2' | 'latest_batch' ...)
+  const effectiveServantVisibleWeek = useMemo(() => {
+    const raw = (settings.servant_visible_week || '').trim();
+    const currentBatchOpt = adminWeekFilterOptions.find(
+      (opt) => opt.isCurrentBatch && opt.kind !== 'all'
+    );
+
+    if (raw === 'all' || (!raw && !settings.servant_weekly_only)) {
+      return 'all';
+    }
+    if (!raw || raw === 'latest_batch') {
+      return currentBatchOpt ? currentBatchOpt.key : 'latest_batch';
+    }
+    if (adminWeekFilterOptions.some((opt) => opt.key === raw)) {
+      return raw;
+    }
+    if (raw.startsWith('week:')) {
+      const normalizedKey = `week:${normalizeWeekLabel(raw.slice(5))}`;
+      if (adminWeekFilterOptions.some((opt) => opt.key === normalizedKey)) {
+        return normalizedKey;
+      }
+    }
+    return currentBatchOpt ? currentBatchOpt.key : 'all';
+  }, [adminWeekFilterOptions, settings.servant_visible_week, settings.servant_weekly_only]);
+
+  const selectedServantVisibleOption = useMemo(
+    () => adminWeekFilterOptions.find((opt) => opt.key === effectiveServantVisibleWeek),
+    [adminWeekFilterOptions, effectiveServantVisibleWeek]
+  );
+
+  // Scope records by role:
+  // - Admin ALWAYS sees ALL youth across all weeks in Follow-up & Analytics.
+  // - Servant ONLY sees their own active youth matching the Admin's chosen visible week (or all if 'all').
+  const scopedRecords = useMemo(() => {
+    if (!session) return [];
+    if (session.role === 'servant' && session.servantName) {
+      const myActive = records.filter(
+        (r) => r.servant_name?.trim() === session.servantName && !isArchivedRecord(r)
+      );
+      if (effectiveServantVisibleWeek === 'all') {
+        return myActive;
+      }
+      return filterRecordsByWeekKey(myActive, effectiveServantVisibleWeek, records);
+    }
+    return records;
+  }, [records, session, effectiveServantVisibleWeek]);
 
   useEffect(() => {
     if (!adminWeekFilterOptions.some((opt) => opt.key === weekFilter)) {
@@ -696,12 +747,20 @@ export default function App() {
         ...(settings.servant_aliases || {}),
         ...(newAliases || {}),
       };
+      const normalizedImportedWeek = weekLabel?.trim() ? normalizeWeekLabel(weekLabel) : '';
       const savedSettings = await dataService.saveSettings({
         ...settings,
         servant_aliases: nextAliases,
         servant_weekly_only: markAsLatest ? true : settings.servant_weekly_only,
+        servant_visible_week: markAsLatest
+          ? normalizedImportedWeek
+            ? `week:${normalizedImportedWeek}`
+            : 'latest_batch'
+          : settings.servant_visible_week,
         active_week_label:
-          markAsLatest && weekLabel?.trim() ? weekLabel.trim() : settings.active_week_label,
+          markAsLatest && normalizedImportedWeek
+            ? normalizedImportedWeek
+            : settings.active_week_label,
       });
       setSettings(savedSettings);
     }
@@ -709,39 +768,56 @@ export default function App() {
 
   const handlePublishWeeklyBatch = async (youthCodes: string[], weekLabel: string) => {
     try {
-      const updatedList = await dataService.publishWeeklyBatch(youthCodes, weekLabel);
+      const normalizedLabel = normalizeWeekLabel(weekLabel);
+      const updatedList = await dataService.publishWeeklyBatch(youthCodes, normalizedLabel);
       setRecords(updatedList);
       const savedSettings = await dataService.saveSettings({
         ...settings,
         servant_weekly_only: true,
-        active_week_label: weekLabel.trim(),
+        servant_visible_week: normalizedLabel ? `week:${normalizedLabel}` : 'latest_batch',
+        active_week_label: normalizedLabel,
       });
       setSettings(savedSettings);
       showToast(
-        `تم اعتماد دفعة الأسبوع الجديد (${youthCodes.length} شاب) وإظهارها للخدام مع بقاء كل الشباب في لوحة الأدمن.`
+        `تم اعتماد دفعة ${normalizedLabel || 'الأسبوع الجديد'} (${youthCodes.length} شاب) وإظهارها للخدام مع بقاء كل الشباب في لوحة الأدمن.`
       );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'تعذر اعتماد دفعة الأسبوع الجديد.');
     }
   };
 
-  const handleToggleServantWeeklyOnly = async (weeklyOnly: boolean) => {
-    if (settings.servant_weekly_only === weeklyOnly) return;
+  const handleSelectServantVisibleWeek = async (nextWeekKey: string) => {
+    const cleanKey = nextWeekKey || 'all';
+    if (cleanKey === effectiveServantVisibleWeek && settings.servant_visible_week === cleanKey) {
+      return;
+    }
     setTogglingServantScope(true);
     try {
+      const isAll = cleanKey === 'all';
       const saved = await dataService.saveSettings({
         ...settings,
-        servant_weekly_only: weeklyOnly,
+        servant_weekly_only: !isAll,
+        servant_visible_week: cleanKey,
       });
       setSettings(saved);
+      const chosenOption = adminWeekFilterOptions.find((opt) => opt.key === cleanKey);
       showToast(
-        weeklyOnly
-          ? 'تم التفعيل: يرى الخدام دفعة الأسبوع الجديد فقط بينما تبقى كل البيانات في صفحة الأدمن.'
-          : 'تم التبديل: يرى الخدام الآن جميع الشباب المسندين لهم.'
+        isAll
+          ? 'تم التبديل: يرى الخدام الآن جميع الشباب المسندين لهم.'
+          : `تم التحديد: يظهر في صفحات الخدام الآن ${chosenOption?.label || 'دفعة الأسبوع المحدد'} فقط.`
       );
     } finally {
       setTogglingServantScope(false);
     }
+  };
+
+  const handleToggleServantWeeklyOnly = async (weeklyOnly: boolean) => {
+    const currentBatchOpt = adminWeekFilterOptions.find(
+      (opt) => opt.isCurrentBatch && opt.kind !== 'all'
+    );
+    await handleSelectServantVisibleWeek(
+      weeklyOnly ? currentBatchOpt?.key || 'latest_batch' : 'all'
+    );
   };
 
   const handleUpdateServantPin = async (servantName: string, newPin: string) => {
@@ -1341,13 +1417,29 @@ export default function App() {
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0 flex flex-wrap items-center gap-1.5">
-                    {!isAdmin && settings.servant_weekly_only && (
+                    {!isAdmin && effectiveServantVisibleWeek !== 'all' && (
                       <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-200/80 px-2 py-0.5 text-[11px] font-extrabold text-amber-900 whitespace-nowrap">
                         <CalendarDays className="w-3 h-3 text-amber-700 shrink-0" />
-                        <span>
-                          {settings.active_week_label
-                            ? `قائمة الأسبوع: ${settings.active_week_label}`
-                            : 'قائمة الأسبوع الجديد فقط'}
+                        <span>قائمة الأسبوع:</span>
+                        <span
+                          dir={
+                            /^W\d+$/i.test(
+                              selectedServantVisibleOption?.label || settings.active_week_label || ''
+                            )
+                              ? 'ltr'
+                              : undefined
+                          }
+                          className={
+                            /^W\d+$/i.test(
+                              selectedServantVisibleOption?.label || settings.active_week_label || ''
+                            )
+                              ? 'font-code font-extrabold'
+                              : undefined
+                          }
+                        >
+                          {selectedServantVisibleOption?.label ||
+                            normalizeWeekLabel(settings.active_week_label) ||
+                            'الأحدث'}
                         </span>
                       </span>
                     )}
@@ -1372,48 +1464,98 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Admin-Only Live Control: Choose what Servants see (Latest Imported Batch Only vs All Youth) */}
+              {/* Admin-Only Live Control: Choose which Week (All / W1 / W2 / ...) appears on Servants' pages */}
               {isAdmin && (
-                <div className="rounded-2xl border border-amber-200/80 bg-amber-50/55 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <CalendarDays className="w-4 h-4 text-amber-700 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-extrabold text-slate-900 leading-snug">
-                        ما يظهر في صفحات الخدام الآن:{' '}
-                        <span className={settings.servant_weekly_only ? 'text-amber-800' : 'text-blue-900'}>
-                          {settings.servant_weekly_only ? 'الجديد فقط (آخر دفعة)' : 'كل الشباب'}
-                        </span>
-                      </p>
-                      <p className="text-[11px] text-slate-500 leading-snug">
-                        في صفحتك كأمين خدمة تظل كل البيانات متاحة دائماً للمتابعة
-                      </p>
+                <div className="rounded-2xl border border-amber-200/80 bg-amber-50/55 px-3.5 py-3 space-y-2.5">
+                  <div className="flex items-start sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <CalendarDays className="w-4 h-4 text-amber-700 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-slate-900 leading-snug">
+                          ما يظهر في صفحات الخدام الآن:{' '}
+                          <span
+                            dir={
+                              effectiveServantVisibleWeek !== 'all' &&
+                              /^W\d+$/i.test(selectedServantVisibleOption?.label || '')
+                                ? 'ltr'
+                                : undefined
+                            }
+                            className={`inline-block ${
+                              effectiveServantVisibleWeek === 'all'
+                                ? 'text-blue-900'
+                                : 'text-amber-800'
+                            } ${
+                              /^W\d+$/i.test(selectedServantVisibleOption?.label || '')
+                                ? 'font-code font-extrabold'
+                                : ''
+                            }`}
+                          >
+                            {effectiveServantVisibleWeek === 'all'
+                              ? 'كل الشباب'
+                              : selectedServantVisibleOption?.label || 'الأحدث'}
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-slate-500 leading-snug">
+                          اختر الأسبوع المعروض للخدام — وفي صفحتك كأمين خدمة تظل كل البيانات متاحة دائماً
+                        </p>
+                      </div>
                     </div>
                   </div>
-                  <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 shrink-0 self-start sm:self-auto">
-                    <button
-                      type="button"
-                      disabled={togglingServantScope}
-                      onClick={() => void handleToggleServantWeeklyOnly(true)}
-                      className={`min-h-[32px] px-3 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                        settings.servant_weekly_only
-                          ? 'bg-amber-600 text-white'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      الجديد فقط ({globalActiveSummary.latestBatchActive})
-                    </button>
-                    <button
-                      type="button"
-                      disabled={togglingServantScope}
-                      onClick={() => void handleToggleServantWeeklyOnly(false)}
-                      className={`min-h-[32px] px-3 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                        !settings.servant_weekly_only
-                          ? 'bg-blue-900 text-white'
-                          : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      الكل ({globalActiveSummary.totalActive})
-                    </button>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {adminWeekFilterOptions.length > 0 ? (
+                      adminWeekFilterOptions.map((opt) => {
+                        const isSelected = effectiveServantVisibleWeek === opt.key;
+                        const isShortWeekCode = /^W\d+$/i.test(opt.label);
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            disabled={togglingServantScope}
+                            aria-pressed={isSelected}
+                            onClick={() => void handleSelectServantVisibleWeek(opt.key)}
+                            className={`min-h-[34px] px-3 py-1.5 rounded-xl border text-xs font-bold transition-all inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60 ${
+                              isSelected
+                                ? opt.key === 'all'
+                                  ? 'bg-blue-900 border-blue-900 text-white shadow-2xs'
+                                  : 'bg-amber-600 border-amber-600 text-white shadow-2xs'
+                                : 'bg-white border-amber-200/90 text-slate-700 hover:border-amber-400 hover:bg-amber-50/60'
+                            }`}
+                          >
+                            <span
+                              dir={isShortWeekCode ? 'ltr' : undefined}
+                              className={isShortWeekCode ? 'font-code font-extrabold tracking-wide' : undefined}
+                            >
+                              {opt.label}
+                            </span>
+                            {opt.isCurrentBatch && opt.kind !== 'all' && (
+                              <span
+                                className={`text-[10px] font-extrabold px-1.5 py-0.25 rounded-md ${
+                                  isSelected
+                                    ? 'bg-white/25 text-white'
+                                    : 'bg-amber-100 text-amber-900'
+                                }`}
+                              >
+                                الأحدث
+                              </span>
+                            )}
+                            <span
+                              className={`font-code text-[11px] font-extrabold tabular-nums px-1.5 py-0.5 rounded-md ${
+                                isSelected
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {opt.count}
+                            </span>
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <span className="text-[11px] text-slate-500">
+                        الكل ({globalActiveSummary.totalActive})
+                      </span>
+                    )}
                   </div>
                 </div>
               )}
@@ -1760,15 +1902,19 @@ export default function App() {
                   <p className="text-base font-bold text-slate-800">
                     {activeFilter === 'archived'
                       ? 'الأرشيف فارغ حالياً'
-                      : !isAdmin && settings.servant_weekly_only && activeMetricBaseRecords.length === 0
-                      ? 'لا توجد أسماء جديدة مسندة لك في دفعة هذا الأسبوع'
+                      : !isAdmin &&
+                        effectiveServantVisibleWeek !== 'all' &&
+                        activeMetricBaseRecords.length === 0
+                      ? `لا توجد أسماء مسندة لك في ${selectedServantVisibleOption?.label || 'الأسبوع المحدد'}`
                       : 'لا توجد سجلات مطابقة للفلتر الحالي'}
                   </p>
                   <p className="text-xs sm:text-sm text-slate-500 mt-1">
                     {activeFilter === 'archived'
                       ? 'أي شاب تتم الموافقة على أرشفته سيظهر هنا ويمكنك استعادته في أي وقت.'
-                      : !isAdmin && settings.servant_weekly_only && activeMetricBaseRecords.length === 0
-                      ? 'سيظهر لك هنا شباب الأسبوع الجديد فور اعتمادهم من أمين الخدمة.'
+                      : !isAdmin &&
+                        effectiveServantVisibleWeek !== 'all' &&
+                        activeMetricBaseRecords.length === 0
+                      ? 'سيظهر لك هنا شباب الأسبوع المعروض فور اعتمادهم من أمين الخدمة.'
                       : 'جرّب مسح كلمة البحث أو اختيار فلتر «الكل» لعرض جميع الشباب.'}
                   </p>
                 </div>

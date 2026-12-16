@@ -68,6 +68,7 @@ export interface AppSettings {
   dismissed_duplicate_pairs: string[];
   whatsapp_templates: CustomWhatsAppTemplate[];
   servant_weekly_only: boolean;
+  servant_visible_week?: string;
   active_week_label: string;
 }
 

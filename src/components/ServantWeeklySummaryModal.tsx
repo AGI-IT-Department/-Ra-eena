@@ -22,6 +22,7 @@ import {
   getTodayIsoDate,
   isArchivedRecord,
 } from '../utils/helpers';
+import { getWeekLabelSortRank, normalizeWeekLabel } from '../utils/weekBatches';
 
 type WeekPresetKey = 'today' | 'this_week' | 'last_week' | 'two_weeks_ago' | 'all_time' | 'custom';
 
@@ -115,14 +116,18 @@ export const ServantWeeklySummaryModal: React.FC<ServantWeeklySummaryModalProps>
     );
   }, [isAdminMode, records, allRecords, effectiveServant]);
 
-  // Distinct week_label batches available for the chosen servant
+  // Distinct normalized week_label batches available for the chosen servant (W1, W2, ...)
   const availableWeekLabels = useMemo(() => {
     const set = new Set<string>();
     servantAllActiveRecords.forEach((r) => {
-      const lbl = r.week_label?.trim();
+      const lbl = normalizeWeekLabel(r.week_label || '');
       if (lbl) set.add(lbl);
     });
-    return Array.from(set);
+    return Array.from(set).sort((a, b) => {
+      const rankDiff = getWeekLabelSortRank(a) - getWeekLabelSortRank(b);
+      if (rankDiff !== 0) return rankDiff;
+      return a.localeCompare(b, 'ar');
+    });
   }, [servantAllActiveRecords]);
 
   const hasLatestBatchRecords = useMemo(
@@ -147,7 +152,9 @@ export const ServantWeeklySummaryModal: React.FC<ServantWeeklySummaryModalProps>
     if (batchScope === 'latest_batch') {
       return servantAllActiveRecords.filter((r) => r.is_latest_batch);
     }
-    return servantAllActiveRecords.filter((r) => r.week_label?.trim() === batchScope);
+    return servantAllActiveRecords.filter(
+      (r) => normalizeWeekLabel(r.week_label || '') === batchScope
+    );
   }, [isAdminMode, batchScope, servantAllActiveRecords]);
 
   const servantTodayCount = useMemo(
@@ -432,8 +439,13 @@ export const ServantWeeklySummaryModal: React.FC<ServantWeeklySummaryModalProps>
                     )}
                     {availableWeekLabels.map((lbl) => (
                       <option key={lbl} value={lbl}>
-                        دفعة: {lbl} (
-                        {servantAllActiveRecords.filter((r) => r.week_label?.trim() === lbl).length})
+                        {lbl} (
+                        {
+                          servantAllActiveRecords.filter(
+                            (r) => normalizeWeekLabel(r.week_label || '') === lbl
+                          ).length
+                        }
+                        )
                       </option>
                     ))}
                   </select>

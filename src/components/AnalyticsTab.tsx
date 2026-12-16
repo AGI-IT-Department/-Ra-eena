@@ -18,6 +18,7 @@ import {
   PhoneOff,
   RotateCcw,
   Scale,
+  Send,
   Users,
 } from 'lucide-react';
 import type { FilterKey, YouthRecord } from '../types/visitation';
@@ -36,6 +37,10 @@ import {
 } from '../utils/helpers';
 import { buildWeekFilterOptions, filterRecordsByWeekKey } from '../utils/weekBatches';
 import { WeekFilterBar } from './WeekFilterBar';
+import {
+  ServantReminderQueueModal,
+  type ReminderQueueItem,
+} from './ServantReminderQueueModal';
 
 interface AnalyticsTabProps {
   records: YouthRecord[];
@@ -155,8 +160,18 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
   const [reportText, setReportText] = useState(generatedReport);
   const [copiedReport, setCopiedReport] = useState(false);
 
+  // Sequential private WhatsApp reminder queue selection state
+  const [selectedReminderServants, setSelectedReminderServants] = useState<string[]>([]);
+  const [reminderQueueOpen, setReminderQueueOpen] = useState(false);
+  const [reminderQueueItems, setReminderQueueItems] = useState<ReminderQueueItem[]>([]);
+
   // All collapsible sections closed by default for ultra-clean overview
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
+
+  // Clear selection whenever switching week scope
+  useEffect(() => {
+    setSelectedReminderServants([]);
+  }, [selectedWeekKey]);
 
   const toggleSection = (key: string) => {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -454,82 +469,200 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
           {stats.servants.length === 0 ? (
             <p className="text-xs text-slate-500 text-center py-4">لا يوجد خدام مسجلون حالياً.</p>
           ) : (
-            <div className="divide-y divide-slate-100 -mx-1">
-              {stats.servants.map((s) => {
-                const isComplete = s.unvisitedYouth.length === 0;
-                const reminderUrl = !isComplete
-                  ? buildPersonalWhatsAppUrl(
-                      servantPhones[s.name] || null,
-                      buildServantReminderWhatsAppMessage(s.name, s.unvisitedYouth, s.total)
-                    )
-                  : '';
+            (() => {
+              const incompleteServants = stats.servants.filter((s) => s.unvisitedYouth.length > 0);
+              const zeroProgressServants = incompleteServants.filter((s) => s.contacted7d === 0);
+              const selectedSet = new Set(
+                selectedReminderServants.filter((name) =>
+                  incompleteServants.some((s) => s.name === name)
+                )
+              );
 
-                const pctStyle =
-                  s.weeklyRatePct >= 70
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
-                    : s.weeklyRatePct > 0
-                    ? 'bg-amber-50 text-amber-800 border-amber-200/80'
-                    : 'bg-rose-50 text-rose-700 border-rose-200/80';
-
-                return (
-                  <div
-                    key={s.name}
-                    className="py-2.5 px-1 flex items-center justify-between gap-2 hover:bg-slate-50/80 rounded-xl transition-colors"
-                  >
-                    {/* Right: Servant Name */}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                        {s.name}
-                      </p>
-                    </div>
-
-                    {/* Left: Last Visitation Date + Rate % + Smart Reminder Button (no horizontal scroll) */}
-                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                      {s.lastVisitationDate ? (
-                        <span
-                          className="inline-flex items-center gap-1 bg-blue-50/80 text-blue-900 border border-blue-200/70 px-1.5 sm:px-2 py-0.5 rounded-lg whitespace-nowrap"
-                          title="تاريخ آخر افتقاد"
-                        >
-                          <History className="w-3 h-3 text-blue-800 shrink-0 hidden sm:inline" />
-                          <span dir="ltr" className="font-code text-[10px] sm:text-[11px] font-extrabold tabular-nums">
-                            {s.lastVisitationDate}
-                          </span>
-                        </span>
-                      ) : (
-                        <span className="text-[10px] sm:text-[11px] font-semibold text-slate-400 bg-slate-100 px-1.5 sm:px-2 py-0.5 rounded-lg whitespace-nowrap">
-                          لم يفتقد
-                        </span>
-                      )}
-
-                      <span
-                        className={`font-code text-[11px] font-extrabold tabular-nums px-1.5 sm:px-2 py-0.5 rounded-lg border whitespace-nowrap ${pctStyle}`}
-                        title={`تم افتقاد ${s.contacted7d} من ${s.total}`}
-                      >
-                        {s.weeklyRatePct}%
-                      </span>
-
-                      {isComplete ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold whitespace-nowrap">
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>مكتمل</span>
-                        </span>
-                      ) : (
-                        <a
-                          href={reminderUrl}
-                          target={reminderUrl.startsWith('http') ? '_blank' : undefined}
-                          rel={reminderUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
-                          title={`تذكير بـ ${s.unvisitedYouth.length} شاب لم يُفتقدوا بعد`}
-                          className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 text-[11px] font-bold whitespace-nowrap transition-colors"
-                        >
-                          <MessageCircle className="w-3 h-3 shrink-0" />
-                          <span>تذكير ({s.unvisitedYouth.length})</span>
-                        </a>
-                      )}
-                    </div>
-                  </div>
+              const toggleServantSelected = (name: string) => {
+                setSelectedReminderServants((prev) =>
+                  prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name]
                 );
-              })}
-            </div>
+              };
+
+              const launchReminderQueue = (targetServants: typeof incompleteServants) => {
+                if (targetServants.length === 0) return;
+                setReminderQueueItems(
+                  targetServants.map((s) => ({
+                    name: s.name,
+                    phone: servantPhones[s.name] || null,
+                    total: s.total,
+                    unvisitedYouth: s.unvisitedYouth,
+                  }))
+                );
+                setReminderQueueOpen(true);
+              };
+
+              const selectedOrderedServants = incompleteServants.filter((s) =>
+                selectedSet.has(s.name)
+              );
+
+              return (
+                <div className="space-y-3">
+                  {/* Bulk Sequential Reminder Selection Bar */}
+                  {incompleteServants.length > 0 && (
+                    <div className="rounded-xl border border-slate-200/90 bg-slate-50/80 p-2.5 sm:p-3 flex flex-col gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {zeroProgressServants.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSelectedReminderServants(
+                                  zeroProgressServants.map((s) => s.name)
+                                )
+                              }
+                              className="min-h-[30px] px-2.5 rounded-lg border border-rose-200 bg-rose-50/80 text-rose-800 hover:bg-rose-100/70 text-[11px] font-bold transition-colors cursor-pointer"
+                            >
+                              تحديد من لم يفتقد ({zeroProgressServants.length})
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedReminderServants(incompleteServants.map((s) => s.name))
+                            }
+                            className="min-h-[30px] px-2.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 text-[11px] font-bold transition-colors cursor-pointer"
+                          >
+                            تحديد كل المتبقين ({incompleteServants.length})
+                          </button>
+
+                          {selectedOrderedServants.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedReminderServants([])}
+                              className="min-h-[30px] px-2 rounded-lg text-slate-500 hover:text-slate-800 text-[11px] font-semibold cursor-pointer"
+                            >
+                              إلغاء التحديد
+                            </button>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={selectedOrderedServants.length === 0}
+                          onClick={() => launchReminderQueue(selectedOrderedServants)}
+                          className="min-h-[34px] px-3 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <Send className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {selectedOrderedServants.length > 0
+                              ? `بدء طابور التذكير (${selectedOrderedServants.length})`
+                              : 'حدد خداماً لبدء طابور التذكير'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="divide-y divide-slate-100 -mx-1">
+                    {stats.servants.map((s) => {
+                      const isComplete = s.unvisitedYouth.length === 0;
+                      const isChecked = !isComplete && selectedSet.has(s.name);
+                      const reminderUrl = !isComplete
+                        ? buildPersonalWhatsAppUrl(
+                            servantPhones[s.name] || null,
+                            buildServantReminderWhatsAppMessage(s.name, s.unvisitedYouth, s.total)
+                          )
+                        : '';
+
+                      const pctStyle =
+                        s.weeklyRatePct >= 70
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+                          : s.weeklyRatePct > 0
+                          ? 'bg-amber-50 text-amber-800 border-amber-200/80'
+                          : 'bg-rose-50 text-rose-700 border-rose-200/80';
+
+                      return (
+                        <div
+                          key={s.name}
+                          className={`py-2.5 px-1.5 flex items-center justify-between gap-2 rounded-xl transition-colors ${
+                            isChecked ? 'bg-blue-50/60' : 'hover:bg-slate-50/80'
+                          }`}
+                        >
+                          {/* Right: Optional Checkbox + Servant Name */}
+                          <div className="min-w-0 flex-1 flex items-center gap-2">
+                            {!isComplete ? (
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => toggleServantSelected(s.name)}
+                                aria-label={`تحديد الخادم ${s.name} لطابور التذكير`}
+                                className="w-4 h-4 rounded border-slate-300 accent-blue-900 shrink-0 cursor-pointer"
+                              />
+                            ) : (
+                              <span className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            )}
+                            <button
+                              type="button"
+                              disabled={isComplete}
+                              onClick={() => !isComplete && toggleServantSelected(s.name)}
+                              className={`text-xs sm:text-sm font-bold text-slate-900 truncate text-right ${
+                                isComplete ? 'cursor-default' : 'cursor-pointer hover:text-blue-900'
+                              }`}
+                            >
+                              {s.name}
+                            </button>
+                          </div>
+
+                          {/* Left: Last Visitation Date + Rate % + Smart Reminder Button (no horizontal scroll) */}
+                          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                            {s.lastVisitationDate ? (
+                              <span
+                                className="inline-flex items-center gap-1 bg-blue-50/80 text-blue-900 border border-blue-200/70 px-1.5 sm:px-2 py-0.5 rounded-lg whitespace-nowrap"
+                                title="تاريخ آخر افتقاد"
+                              >
+                                <History className="w-3 h-3 text-blue-800 shrink-0 hidden sm:inline" />
+                                <span
+                                  dir="ltr"
+                                  className="font-code text-[10px] sm:text-[11px] font-extrabold tabular-nums"
+                                >
+                                  {s.lastVisitationDate}
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="text-[10px] sm:text-[11px] font-semibold text-slate-400 bg-slate-100 px-1.5 sm:px-2 py-0.5 rounded-lg whitespace-nowrap">
+                                لم يفتقد
+                              </span>
+                            )}
+
+                            <span
+                              className={`font-code text-[11px] font-extrabold tabular-nums px-1.5 sm:px-2 py-0.5 rounded-lg border whitespace-nowrap ${pctStyle}`}
+                              title={`تم افتقاد ${s.contacted7d} من ${s.total}`}
+                            >
+                              {s.weeklyRatePct}%
+                            </span>
+
+                            {isComplete ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold whitespace-nowrap">
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>مكتمل</span>
+                              </span>
+                            ) : (
+                              <a
+                                href={reminderUrl}
+                                target={reminderUrl.startsWith('http') ? '_blank' : undefined}
+                                rel={reminderUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
+                                title={`تذكير بـ ${s.unvisitedYouth.length} شاب لم يُفتقدوا بعد`}
+                                className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 text-[11px] font-bold whitespace-nowrap transition-colors"
+                              >
+                                <MessageCircle className="w-3 h-3 shrink-0" />
+                                <span>تذكير ({s.unvisitedYouth.length})</span>
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()
           )}
         </AccordionCard>
 
@@ -832,6 +965,14 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
           </div>
         </AccordionCard>
       </div>
+
+      {/* Sequential Private WhatsApp Reminder Queue Modal */}
+      <ServantReminderQueueModal
+        open={reminderQueueOpen}
+        items={reminderQueueItems}
+        scopeLabel={selectedWeekKey === 'all' ? undefined : activeWeekOption?.label}
+        onClose={() => setReminderQueueOpen(false)}
+      />
     </div>
   );
 };

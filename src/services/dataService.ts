@@ -89,6 +89,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   dismissed_duplicate_pairs: [],
   whatsapp_templates: DEFAULT_WHATSAPP_TEMPLATES,
   servant_weekly_only: true,
+  servant_visible_week: 'latest_batch',
   active_week_label: '',
 };
 
@@ -249,6 +250,7 @@ function unpackSettings(raw: {
   dismissed_duplicate_pairs?: unknown;
   whatsapp_templates?: unknown;
   servant_weekly_only?: unknown;
+  servant_visible_week?: unknown;
   active_week_label?: unknown;
 }): AppSettings {
   const adminPin =
@@ -266,6 +268,7 @@ function unpackSettings(raw: {
   const dismissedPairsSet = new Set<string>();
   let templates: CustomWhatsAppTemplate[] = DEFAULT_WHATSAPP_TEMPLATES;
   let servantWeeklyOnly = true;
+  let servantVisibleWeek = '';
   let activeWeekLabel = '';
 
   const mergeDismissedPairs = (source: unknown) => {
@@ -293,6 +296,9 @@ function unpackSettings(raw: {
     const obj = source as Record<string, unknown>;
     if (typeof obj.servant_weekly_only === 'boolean') {
       servantWeeklyOnly = obj.servant_weekly_only;
+    }
+    if (typeof obj.servant_visible_week === 'string') {
+      servantVisibleWeek = obj.servant_visible_week.trim();
     }
     if (typeof obj.active_week_label === 'string') {
       activeWeekLabel = obj.active_week_label.trim();
@@ -410,6 +416,10 @@ function unpackSettings(raw: {
     servantWeeklyOnly = raw.servant_weekly_only;
   }
 
+  if (typeof raw.servant_visible_week === 'string') {
+    servantVisibleWeek = raw.servant_visible_week.trim();
+  }
+
   if (typeof raw.active_week_label === 'string') {
     activeWeekLabel = raw.active_week_label.trim();
   }
@@ -443,6 +453,7 @@ function unpackSettings(raw: {
     dismissed_duplicate_pairs: Array.from(dismissedPairsSet),
     whatsapp_templates: templates,
     servant_weekly_only: servantWeeklyOnly,
+    servant_visible_week: servantVisibleWeek || (servantWeeklyOnly ? 'latest_batch' : 'all'),
     active_week_label: activeWeekLabel,
   };
 }
@@ -755,6 +766,9 @@ export const dataService = {
           : DEFAULT_WHATSAPP_TEMPLATES,
       servant_weekly_only:
         typeof settings.servant_weekly_only === 'boolean' ? settings.servant_weekly_only : true,
+      servant_visible_week:
+        (settings.servant_visible_week || '').trim() ||
+        (settings.servant_weekly_only === false ? 'all' : 'latest_batch'),
       active_week_label: (settings.active_week_label || '').trim(),
     };
 
@@ -771,6 +785,7 @@ export const dataService = {
           [DISMISSED_PAIRS_SETTINGS_KEY]: cleanSettings.dismissed_duplicate_pairs,
           [WEEKLY_CONFIG_SETTINGS_KEY]: {
             servant_weekly_only: cleanSettings.servant_weekly_only,
+            servant_visible_week: cleanSettings.servant_visible_week,
             active_week_label: cleanSettings.active_week_label,
           },
         };

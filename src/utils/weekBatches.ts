@@ -9,21 +9,6 @@ export interface WeekFilterOption {
   isCurrentBatch?: boolean;
 }
 
-const ARABIC_WEEK_NAMES: Record<number, string> = {
-  1: 'الأسبوع الأول',
-  2: 'الأسبوع الثاني',
-  3: 'الأسبوع الثالث',
-  4: 'الأسبوع الرابع',
-  5: 'الأسبوع الخامس',
-  6: 'الأسبوع السادس',
-  7: 'الأسبوع السابع',
-  8: 'الأسبوع الثامن',
-  9: 'الأسبوع التاسع',
-  10: 'الأسبوع العاشر',
-  11: 'الأسبوع الحادي عشر',
-  12: 'الأسبوع الثاني عشر',
-};
-
 const ARABIC_ORDINAL_RANK: Array<[RegExp, number]> = [
   [/الحادي\s*عشر|الحادى\s*عشر/, 11],
   [/الثاني\s*عشر|الثانى\s*عشر|التاني\s*عشر|التانى\s*عشر/, 12],
@@ -50,7 +35,7 @@ function toAsciiDigits(text: string): string {
 
 export function formatWeekNumberArabic(weekNum: number): string {
   const n = Math.max(1, Math.floor(weekNum));
-  return ARABIC_WEEK_NAMES[n] || `الأسبوع ${n}`;
+  return `W${n}`;
 }
 
 /**
@@ -348,14 +333,14 @@ export function buildWeekFilterOptions(
     } else if (latestRecords.length > 0 && latestRecords.length < totalActive) {
       options.push({
         key: 'older_batches',
-        label: 'الأسبوع الأول',
+        label: 'W1',
         count: totalActive - latestRecords.length,
         kind: 'older_batches',
         isCurrentBatch: false,
       });
       options.push({
         key: 'latest_batch',
-        label: normalizeWeekLabel(activeWeekLabel) || 'الأسبوع الثاني',
+        label: normalizeWeekLabel(activeWeekLabel) || 'W2',
         count: latestRecords.length,
         kind: 'latest_batch',
         isCurrentBatch: true,

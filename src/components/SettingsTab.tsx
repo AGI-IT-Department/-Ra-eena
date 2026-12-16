@@ -425,7 +425,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   type="text"
                   value={weeklyLabelDraft}
                   onChange={(e) => setWeeklyLabelDraft(e.target.value)}
-                  placeholder="مثال: الأسبوع الثاني — 14 ديسمبر"
+                  placeholder="مثال: W3"
                   className="flex-1 min-h-[38px] rounded-xl border border-slate-300 bg-white px-3 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-900 focus:outline-none"
                 />
               </div>
