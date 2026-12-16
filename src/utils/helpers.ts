@@ -320,6 +320,7 @@ export function buildServantReminderWhatsAppMessage(
 
   const footer = [
     `ادخل على التطبيق وسجل متابعاتك السريعة عشان نطمن عليهم كلهم، ربنا يعوّض تعب محبتك 🙏`,
+    `https://raeena.vercel.app/`,
   ];
 
   return [...header, '', ...namesList, '', ...footer].join('\n');
