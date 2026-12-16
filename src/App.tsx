@@ -77,7 +77,6 @@ const SESSION_STORAGE_KEY = 'raeena_auth_session_v1';
 
 const FILTER_OPTIONS: Array<{ key: FilterKey; label: string; adminOnly?: boolean }> = [
   { key: 'all', label: 'الكل' },
-  { key: 'latest_batch', label: 'الأسبوع الجديد', adminOnly: true },
   { key: 'neglected_14d', label: 'بدون تواصل' },
   { key: 'archived', label: 'الأرشيف', adminOnly: true },
 ];
@@ -1594,9 +1593,7 @@ export default function App() {
                     const displayLabel =
                       f.key === 'neglected_14d' ? `بدون تواصل (+${neglectedDays} يوم)` : f.label;
                     const countBadge =
-                      f.key === 'latest_batch' && topStats.latestBatchCount > 0
-                        ? topStats.latestBatchCount
-                        : f.key === 'neglected_14d' && topStats.neglected14d > 0
+                      f.key === 'neglected_14d' && topStats.neglected14d > 0
                         ? topStats.neglected14d
                         : f.key === 'archived' && topStats.archivedCount > 0
                         ? topStats.archivedCount
