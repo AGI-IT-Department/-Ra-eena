@@ -204,7 +204,10 @@ export function buildPrayerListWhatsAppMessage(records: YouthRecord[]): string {
   return `${header}\n${lines.join('\n')}\n${footer}`;
 }
 
-export function buildWeeklySummaryWhatsAppMessage(records: YouthRecord[]): string {
+export function buildWeeklySummaryWhatsAppMessage(
+  records: YouthRecord[],
+  options?: { scopeLabel?: string; isHistoricalWeek?: boolean }
+): string {
   const activeRecords = records.filter((r) => r.archive_status !== 'archived');
   const now = new Date();
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
@@ -214,25 +217,36 @@ export function buildWeeklySummaryWhatsAppMessage(records: YouthRecord[]): strin
     day: 'numeric',
   }).format(now);
 
-  let weeklyFollowUps = 0;
-  let weeklyAttendance = 0;
+  const useAllHistory = Boolean(options?.isHistoricalWeek);
+  const scopeLabel = options?.scopeLabel?.trim() || '';
+
+  let trackedFollowUps = 0;
+  let trackedAttendance = 0;
   const contactedYouthCodes = new Set<string>();
 
   activeRecords.forEach((r) => {
     (r.call_history || []).forEach((entry) => {
-      const entryDate = new Date(entry.eventDate || entry.date);
-      if (!Number.isNaN(entryDate.getTime()) && entryDate >= sevenDaysAgo) {
-        weeklyFollowUps += 1;
+      if (useAllHistory) {
+        trackedFollowUps += 1;
         contactedYouthCodes.add(r.youth_code);
         if (entry.type === 'attendance') {
-          weeklyAttendance += 1;
+          trackedAttendance += 1;
+        }
+        return;
+      }
+      const entryDate = new Date(entry.eventDate || entry.date);
+      if (!Number.isNaN(entryDate.getTime()) && entryDate >= sevenDaysAgo) {
+        trackedFollowUps += 1;
+        contactedYouthCodes.add(r.youth_code);
+        if (entry.type === 'attendance') {
+          trackedAttendance += 1;
         }
       }
     });
   });
 
   const total = activeRecords.length;
-  const weeklyCoveragePct = total > 0 ? Math.round((contactedYouthCodes.size / total) * 100) : 0;
+  const coveragePct = total > 0 ? Math.round((contactedYouthCodes.size / total) * 100) : 0;
   const completedCount = activeRecords.filter((r) => !isMissingInfo(r)).length;
   const completionPct = total > 0 ? Math.round((completedCount / total) * 100) : 0;
   const visitsList = activeRecords.filter((r) => r.visit_required === 'نعم');
@@ -242,11 +256,18 @@ export function buildWeeklySummaryWhatsAppMessage(records: YouthRecord[]): strin
   const lines: string[] = [
     `📋 *الملخص الأسبوعي لخدمة الافتقاد — راعِينا*`,
     `🗓️ التاريخ: ${dateLabel}`,
+    ...(scopeLabel ? [`📌 النطاق: *${scopeLabel}*`] : []),
     ``,
     `• إجمالي الشباب النشطين: *${total}*`,
-    `• نسبة الافتقاد الأسبوعي (آخر 7 أيام): *${weeklyCoveragePct}%* (${contactedYouthCodes.size} من ${total})`,
-    `• إجمالي المتابعات المسجلة هذا الأسبوع: *${weeklyFollowUps}* متابعة`,
-    `• حالات حضور مسجلة هذا الأسبوع: *${weeklyAttendance}*`,
+    useAllHistory
+      ? `• نسبة افتقاد شباب الدفعة: *${coveragePct}%* (${contactedYouthCodes.size} من ${total})`
+      : `• نسبة الافتقاد الأسبوعي (آخر 7 أيام): *${coveragePct}%* (${contactedYouthCodes.size} من ${total})`,
+    useAllHistory
+      ? `• إجمالي المتابعات المسجلة: *${trackedFollowUps}* متابعة`
+      : `• إجمالي المتابعات المسجلة هذا الأسبوع: *${trackedFollowUps}* متابعة`,
+    useAllHistory
+      ? `• حالات حضور مسجلة: *${trackedAttendance}*`
+      : `• حالات حضور مسجلة هذا الأسبوع: *${trackedAttendance}*`,
     `• نسبة اكتمال البيانات: *${completionPct}%*`,
     `• متابعات مستحقة اليوم / متأخرة: *${dueFollowUps}*`,
     `• زيارات منزلية مطلوبة حالياً: *${visitsList.length}*`,

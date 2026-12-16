@@ -631,6 +631,42 @@ export const dataService = {
     return updated;
   },
 
+  async batchUpdateWeekLabels(
+    updates: Array<{ youth_code: string; week_label: string }>
+  ): Promise<void> {
+    if (updates.length === 0) return;
+
+    if (supabaseClient) {
+      // Group youth_codes by target week_label so we do at most 1 lightweight update query per distinct week
+      const byLabel = new Map<string, string[]>();
+      updates.forEach(({ youth_code, week_label }) => {
+        const list = byLabel.get(week_label) || [];
+        list.push(youth_code);
+        byLabel.set(week_label, list);
+      });
+
+      for (const [label, codes] of byLabel.entries()) {
+        const chunkSize = 200;
+        for (let i = 0; i < codes.length; i += chunkSize) {
+          const chunk = codes.slice(i, i + chunkSize);
+          await supabaseClient
+            .from('youth_visitation')
+            .update({ week_label: label })
+            .in('youth_code', chunk);
+        }
+      }
+      return;
+    }
+
+    const map = new Map(updates.map((u) => [u.youth_code, u.week_label]));
+    const current = readLocalRecords();
+    const updated = current.map((rec) => {
+      const nextLabel = map.get(rec.youth_code);
+      return nextLabel !== undefined ? { ...rec, week_label: nextLabel } : rec;
+    });
+    writeLocalRecords(updated);
+  },
+
   async fetchSettings(): Promise<AppSettings> {
     if (supabaseClient) {
       try {

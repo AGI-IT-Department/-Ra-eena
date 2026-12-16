@@ -28,6 +28,7 @@ import {
   type AutoMappedServantItem,
   type ServantReviewItem,
 } from '../utils/servantMatcher';
+import { getNextWeekLabel } from '../utils/weekBatches';
 
 interface PendingImportReview {
   fileName: string;
@@ -88,6 +89,8 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
     () => allRecords.filter((r) => !isArchivedRecord(r) && r.is_latest_batch),
     [allRecords]
   );
+
+  const nextAutoWeekLabel = useMemo(() => getNextWeekLabel(allRecords), [allRecords]);
 
   const handleSwitchServantVisibility = async (weeklyOnly: boolean) => {
     if (!onToggleServantWeeklyOnly || settings.servant_weekly_only === weeklyOnly) return;
@@ -376,7 +379,7 @@ export const ImportExportTab: React.FC<ImportExportTabProps> = ({
               type="text"
               value={weekLabelOverride}
               onChange={(e) => setWeekLabelOverride(e.target.value)}
-              placeholder="مثال: الأسبوع الثاني — 14 ديسمبر (أو يُقرأ تلقائياً من الإكسل)"
+              placeholder={`تلقائياً: ${nextAutoWeekLabel} (أو اكتب اسماً مخصصاً)`}
               className="flex-1 min-w-0 min-h-[34px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-900 focus:border-blue-900 focus:outline-none"
             />
           </div>

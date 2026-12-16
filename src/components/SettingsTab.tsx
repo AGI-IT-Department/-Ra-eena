@@ -19,6 +19,7 @@ import {
 import type { AppSettings, YouthRecord } from '../types/visitation';
 import { isArchivedRecord, isContactedWithinDays, normalizeDigits } from '../utils/helpers';
 import { exportArchivedYouthExcel, exportVisitationExcel } from '../utils/excel';
+import { getNextWeekLabel, normalizeWeekLabel } from '../utils/weekBatches';
 import { ImportExportTab } from './ImportExportTab';
 
 function normalizeArabicKey(val: string): string {
@@ -139,9 +140,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [confirmReset, setConfirmReset] = useState(false);
 
   // Weekly batch builder state (filter by consecutive absence count)
-  const [weeklyLabelDraft, setWeeklyLabelDraft] = useState(
-    () => `دفعة ${new Date().toISOString().slice(0, 10)}`
-  );
+  const nextAutoWeekLabel = useMemo(() => getNextWeekLabel(allRecords), [allRecords]);
+  const [weeklyLabelDraft, setWeeklyLabelDraft] = useState(() => getNextWeekLabel(allRecords));
   const [minAbsent, setMinAbsent] = useState<string>('2');
   const [maxAbsent, setMaxAbsent] = useState<string>('');
   const [excludeContacted7d, setExcludeContacted7d] = useState(false);
@@ -197,7 +197,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     if (matchedWeeklyRecords.length === 0) return;
     setPublishingWeekly(true);
     try {
-      const label = weeklyLabelDraft.trim() || `دفعة ${new Date().toISOString().slice(0, 10)}`;
+      const label = normalizeWeekLabel(weeklyLabelDraft.trim()) || nextAutoWeekLabel;
       await onPublishWeeklyBatch(
         matchedWeeklyRecords.map((r) => r.youth_code),
         label

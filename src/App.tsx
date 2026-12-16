@@ -59,6 +59,12 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { NotificationsBanner } from './components/NotificationsBanner';
 import { ServantWeeklySummaryModal } from './components/ServantWeeklySummaryModal';
+import { WeekFilterBar } from './components/WeekFilterBar';
+import {
+  buildWeekFilterOptions,
+  computeWeekLabelBackfill,
+  filterRecordsByWeekKey,
+} from './utils/weekBatches';
 import {
   collectTodayAlerts,
   dispatchDailyNotifications,
@@ -123,6 +129,7 @@ export default function App() {
   // Navigation & Filters
   const [adminTab, setAdminTab] = useState<AdminTab>('analytics');
   const [activeFilter, setActiveFilter] = useState<FilterKey>('all');
+  const [weekFilter, setWeekFilter] = useState<string>('all');
   const [neglectedDays, setNeglectedDays] = useState<number>(14);
   const [servantFilter, setServantFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -172,8 +179,27 @@ export default function App() {
         dataService.fetchRecords(),
         dataService.fetchSettings(),
       ]);
-      setRecords(fetchedRecords);
-      setSettings(fetchedSettings);
+
+      // Normalize bare numeric week labels ("1" -> "الأسبوع الأول") and auto-name
+      // any unlabeled latest-batch records as the next sequential week (e.g. "الأسبوع الثاني")
+      const { normalizedRecords, changedRows, latestWeekLabel } =
+        computeWeekLabelBackfill(fetchedRecords);
+
+      let resolvedSettings = fetchedSettings;
+      if (latestWeekLabel && !fetchedSettings.active_week_label?.trim()) {
+        resolvedSettings = { ...fetchedSettings, active_week_label: latestWeekLabel };
+      }
+
+      setRecords(normalizedRecords);
+      setSettings(resolvedSettings);
+
+      // Persist week label normalization silently in the background (runs only once when needed)
+      if (changedRows.length > 0) {
+        void dataService.batchUpdateWeekLabels(changedRows).catch(() => {});
+      }
+      if (resolvedSettings !== fetchedSettings) {
+        void dataService.saveSettings(resolvedSettings).catch(() => {});
+      }
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'تعذر تحميل البيانات.');
     } finally {
@@ -211,6 +237,7 @@ export default function App() {
     localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(newSession));
     setAdminTab('analytics');
     setActiveFilter('all');
+    setWeekFilter('all');
     setServantFilter('all');
     setSearchQuery('');
   };
@@ -236,13 +263,30 @@ export default function App() {
     return records;
   }, [records, session, settings.servant_weekly_only]);
 
-  // Base records respecting Admin servant dropdown if selected
-  const metricBaseRecords = useMemo(() => {
-    if (session?.role === 'admin' && servantFilter !== 'all') {
-      return scopedRecords.filter((r) => r.servant_name?.trim() === servantFilter);
+  const adminWeekFilterOptions = useMemo(
+    () => buildWeekFilterOptions(records, settings.active_week_label),
+    [records, settings.active_week_label]
+  );
+
+  useEffect(() => {
+    if (!adminWeekFilterOptions.some((opt) => opt.key === weekFilter)) {
+      setWeekFilter('all');
     }
-    return scopedRecords;
-  }, [scopedRecords, session, servantFilter]);
+  }, [adminWeekFilterOptions, weekFilter]);
+
+  // Base records respecting Admin week filter and servant dropdown if selected
+  const metricBaseRecords = useMemo(() => {
+    let base = scopedRecords;
+    if (session?.role === 'admin') {
+      if (weekFilter !== 'all') {
+        base = filterRecordsByWeekKey(base, weekFilter, records);
+      }
+      if (servantFilter !== 'all') {
+        base = base.filter((r) => r.servant_name?.trim() === servantFilter);
+      }
+    }
+    return base;
+  }, [scopedRecords, records, session, weekFilter, servantFilter]);
 
   const activeMetricBaseRecords = useMemo(
     () => metricBaseRecords.filter((r) => !isArchivedRecord(r)),
@@ -1375,6 +1419,21 @@ export default function App() {
                 </div>
               )}
 
+              {/* Admin-Only Weekly Filter Bar (All / Week 1 / Week 2 / ...) */}
+              {isAdmin && records.length > 0 && (
+                <WeekFilterBar
+                  options={adminWeekFilterOptions}
+                  selectedKey={weekFilter}
+                  onSelect={(nextKey) => {
+                    setWeekFilter(nextKey);
+                    if (activeFilter === 'latest_batch' && nextKey !== 'all') {
+                      setActiveFilter('all');
+                    }
+                  }}
+                  title="تصفية المتابعة حسب الأسبوع"
+                />
+              )}
+
               {/* Subtle Phone Registration Nudge for Servants who haven't saved their phone yet */}
               {!isAdmin && session.servantName && !settings.servant_phones?.[session.servantName] && (
                 <div className="rounded-2xl border border-emerald-200 bg-emerald-50/75 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -1779,6 +1838,7 @@ export default function App() {
               records={records}
               allServants={distinctServants}
               servantPhones={settings.servant_phones}
+              activeWeekLabel={settings.active_week_label}
               headerAction={
                 <button
                   type="button"

@@ -34,11 +34,14 @@ import {
   isMissingInfo,
   isNeglectedYouth,
 } from '../utils/helpers';
+import { buildWeekFilterOptions, filterRecordsByWeekKey } from '../utils/weekBatches';
+import { WeekFilterBar } from './WeekFilterBar';
 
 interface AnalyticsTabProps {
   records: YouthRecord[];
   allServants: string[];
   servantPhones?: Record<string, string>;
+  activeWeekLabel?: string;
   headerAction?: React.ReactNode;
   onJumpToFilter?: (filter: FilterKey) => void;
   onJumpToServants?: () => void;
@@ -106,11 +109,49 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
   records,
   allServants,
   servantPhones = {},
+  activeWeekLabel = '',
   headerAction,
   onJumpToFilter,
   onJumpToServants,
 }) => {
-  const generatedReport = useMemo(() => buildWeeklySummaryWhatsAppMessage(records), [records]);
+  const [selectedWeekKey, setSelectedWeekKey] = useState<string>('all');
+
+  const weekFilterOptions = useMemo(
+    () => buildWeekFilterOptions(records, activeWeekLabel),
+    [records, activeWeekLabel]
+  );
+
+  // Reset to 'all' if the currently selected week option no longer exists after data changes
+  useEffect(() => {
+    if (!weekFilterOptions.some((opt) => opt.key === selectedWeekKey)) {
+      setSelectedWeekKey('all');
+    }
+  }, [weekFilterOptions, selectedWeekKey]);
+
+  const activeWeekOption = useMemo(
+    () => weekFilterOptions.find((opt) => opt.key === selectedWeekKey) || weekFilterOptions[0],
+    [weekFilterOptions, selectedWeekKey]
+  );
+
+  const scopedRecords = useMemo(
+    () => filterRecordsByWeekKey(records, selectedWeekKey, records),
+    [records, selectedWeekKey]
+  );
+
+  // Historical week mode: when viewing a past week (not 'all' and not the current latest batch),
+  // count any recorded follow-up on those youth so past weeks show their real completion rate.
+  const isHistoricalWeekScope = Boolean(
+    selectedWeekKey !== 'all' && activeWeekOption && !activeWeekOption.isCurrentBatch
+  );
+
+  const generatedReport = useMemo(
+    () =>
+      buildWeeklySummaryWhatsAppMessage(scopedRecords, {
+        scopeLabel: selectedWeekKey === 'all' ? undefined : activeWeekOption?.label,
+        isHistoricalWeek: isHistoricalWeekScope,
+      }),
+    [scopedRecords, selectedWeekKey, activeWeekOption, isHistoricalWeekScope]
+  );
   const [reportText, setReportText] = useState(generatedReport);
   const [copiedReport, setCopiedReport] = useState(false);
 
@@ -126,15 +167,20 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
   }, [generatedReport]);
 
   const stats = useMemo(() => {
-    const activeRecords = records.filter((r) => !isArchivedRecord(r));
-    const archivedCount = records.length - activeRecords.length;
+    const activeRecords = scopedRecords.filter((r) => !isArchivedRecord(r));
+    const archivedCount = scopedRecords.length - activeRecords.length;
     const total = activeRecords.length;
+
+    const isYouthVisitedInScope = (r: YouthRecord) =>
+      isHistoricalWeekScope
+        ? (r.call_history || []).length > 0
+        : isContactedWithinDays(r, 7);
 
     const completedCount = activeRecords.filter((r) => !isMissingInfo(r)).length;
     const completionPct = total > 0 ? Math.round((completedCount / total) * 100) : 0;
 
-    const contacted7dCount = activeRecords.filter((r) => isContactedWithinDays(r, 7)).length;
-    const weeklyVisitationPct = total > 0 ? Math.round((contacted7dCount / total) * 100) : 0;
+    const contactedCount = activeRecords.filter(isYouthVisitedInScope).length;
+    const weeklyVisitationPct = total > 0 ? Math.round((contactedCount / total) * 100) : 0;
     const neglected14dCount = activeRecords.filter((r) => isNeglectedYouth(r, 14)).length;
 
     const insideUae = activeRecords.filter((r) => r.in_or_out_uae === 'داخل الإمارات').length;
@@ -214,7 +260,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
       };
       cur.total += 1;
 
-      if (isContactedWithinDays(r, 7)) {
+      if (isYouthVisitedInScope(r)) {
         cur.contacted7d += 1;
       } else {
         cur.unvisitedYouth.push(r);
@@ -263,7 +309,9 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
     const byLoadDesc = [...servants].sort((a, b) => b.total - a.total);
     const highestLoadServants = byLoadDesc.slice(0, 3);
     const lowestLoadServants = [...servants].sort((a, b) => a.total - b.total).slice(0, 3);
-    const missingPhoneServants = allServants.filter((name) => !servantPhones[name]);
+    const scopedServantNames =
+      selectedWeekKey === 'all' ? allServants : servants.map((s) => s.name);
+    const missingPhoneServants = scopedServantNames.filter((name) => !servantPhones[name]);
 
     const pastoralAlertsTotal =
       visitsNeeded + urgentOrAttentionCount + dueFollowUps + birthdayWeekCount + pendingArchiveCount;
@@ -273,7 +321,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
       archivedCount,
       completedCount,
       completionPct,
-      contacted7dCount,
+      contacted7dCount: contactedCount,
       weeklyVisitationPct,
       neglected14dCount,
       insideUae,
@@ -296,7 +344,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
       lowestLoadServants,
       missingPhoneServants,
     };
-  }, [records, allServants, servantPhones]);
+  }, [scopedRecords, allServants, servantPhones, isHistoricalWeekScope, selectedWeekKey]);
 
   const maxReason = Math.max(1, ...stats.reasons.map((r) => r.count));
   const maxEmirate = Math.max(1, ...stats.emirates.map((e) => e.count));
@@ -322,10 +370,22 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
           {headerAction && <div className="shrink-0">{headerAction}</div>}
         </div>
         <p className="text-xs sm:text-sm text-slate-500">
-          ملخص سريع للأداء الأسبوعي — اضغط على أي قسم لفتحه وعرض التفاصيل
+          {selectedWeekKey === 'all'
+            ? 'ملخص سريع للأداء الأسبوعي — اضغط على أي قسم لفتحه وعرض التفاصيل'
+            : `عرض كل المؤشرات لـ «${activeWeekOption?.label || ''}» فقط — اضغط على أي قسم لفتحه`}
           {stats.archivedCount > 0 ? ` (مستبعد ${stats.archivedCount} حالة مؤرشفة)` : ''}
         </p>
       </div>
+
+      {/* Weekly / Batch Scope Filter Bar */}
+      {records.length > 0 && (
+        <WeekFilterBar
+          options={weekFilterOptions}
+          selectedKey={selectedWeekKey}
+          onSelect={setSelectedWeekKey}
+          title="تصفية التحليلات حسب الأسبوع"
+        />
+      )}
 
       {/* Top 4 High-Impact KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
@@ -335,7 +395,8 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
             {stats.weeklyVisitationPct}%
           </p>
           <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
-            {stats.contacted7dCount} من {stats.total} شاب (آخر 7 أيام)
+            {stats.contacted7dCount} من {stats.total} شاب (
+            {isHistoricalWeekScope ? 'تم التواصل' : 'آخر 7 أيام'})
           </p>
         </div>
 
@@ -375,7 +436,11 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
       <div className="space-y-2.5">
         {/* 1. Smart Compact Servants Engagement Board (Sorted by latest visitation date, 1 line per servant, no horizontal scroll) */}
         <AccordionCard
-          title="تفاعل الخدام والتذكير (7 أيام)"
+          title={
+            isHistoricalWeekScope
+              ? `تفاعل الخدام والتذكير (${activeWeekOption?.label || ''})`
+              : 'تفاعل الخدام والتذكير (7 أيام)'
+          }
           subtitle="مرتبة بتاريخ آخر افتقاد أولاً — التذكير يرسل الأسماء المتبقية فقط"
           icon={<Users className="w-4 h-4" />}
           isOpen={Boolean(openSections.servants)}

@@ -7,6 +7,7 @@ import {
   type ImportSummary,
   type YouthRecord,
 } from '../types/visitation';
+import { getNextWeekLabel, normalizeWeekLabel } from './weekBatches';
 import {
   getLastContactTimestamp,
   isAbsentTwoToThreeWeeks,
@@ -264,8 +265,12 @@ export function mergeRollingImport(
   const updatedMap = new Map<string, YouthRecord>();
   const duplicates: DuplicateImportItem[] = [];
 
-  const firstImportedWeek = importedRows.find((r) => r.week_label.trim())?.week_label.trim() || '';
-  const resolvedWeekLabel = customWeekLabel || firstImportedWeek || `دفعة ${todayIso}`;
+  const nextSequentialWeekLabel = getNextWeekLabel(existingRecords);
+  const firstImportedWeek = normalizeWeekLabel(
+    importedRows.find((r) => r.week_label.trim())?.week_label.trim() || ''
+  );
+  const normalizedCustomWeek = customWeekLabel ? normalizeWeekLabel(customWeekLabel) : '';
+  const resolvedWeekLabel = normalizedCustomWeek || firstImportedWeek || nextSequentialWeekLabel;
 
   for (const row of importedRows) {
     const codeKey = normalizeDigits(row.youth_code).trim();
@@ -295,7 +300,11 @@ export function mergeRollingImport(
       if (includeExisting && !isArchivedRecord(matchedExisting)) {
         const refreshed: YouthRecord = {
           ...matchedExisting,
-          week_label: customWeekLabel || row.week_label || matchedExisting.week_label,
+          week_label:
+            normalizedCustomWeek ||
+            normalizeWeekLabel(row.week_label) ||
+            resolvedWeekLabel ||
+            matchedExisting.week_label,
           servant_name:
             row.servant_name && row.servant_name !== 'غير معين'
               ? row.servant_name
@@ -337,7 +346,7 @@ export function mergeRollingImport(
 
     const created: YouthRecord = {
       ...row,
-      week_label: customWeekLabel || row.week_label || resolvedWeekLabel,
+      week_label: normalizedCustomWeek || normalizeWeekLabel(row.week_label) || resolvedWeekLabel,
       reference_date: row.reference_date || todayIso,
       added_at: todayIso,
       archive_status: 'active',

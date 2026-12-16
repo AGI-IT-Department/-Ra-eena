@@ -28,6 +28,7 @@ import {
   isMissingInfo,
   normalizeUAEPhone,
 } from '../utils/helpers';
+import { normalizeWeekLabel } from '../utils/weekBatches';
 
 interface YouthCardProps {
   record: YouthRecord;
@@ -192,7 +193,7 @@ export const YouthCard: React.FC<YouthCardProps> = ({
               {record.week_label && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span>{record.week_label}</span>
+                  <span>{normalizeWeekLabel(record.week_label)}</span>
                 </>
               )}
               {record.is_latest_batch && !isArchived && (
